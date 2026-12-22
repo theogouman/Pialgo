@@ -20,12 +20,14 @@ Sans Gmail configuré, en développement, le code OTP est affiché dans la conso
 | --- | --- |
 | `AUTH_SECRET` | Signe les sessions (30 jours) et les défis OTP. Obligatoire en production. |
 | `NOTION_TOKEN` | Jeton d'une intégration Notion **connectée à la base Documents** (menu ••• de la base → Connexions). |
-| `GMAIL_*` | Envoi des codes depuis theo@gouman.fr, en OAuth2 (Gmail API) ou mot de passe d'application. |
+| `GMAIL_*` | Envoi des codes depuis le compte Gmail `GMAIL_USER`, en OAuth2 (Gmail API) ou mot de passe d'application. |
+| `AUTH_EMAILS` | Liste blanche des adresses autorisées (JSON `{"theo":["…"],"corine":["…"],…}`), hors du dépôt. |
+| `SCI_RIB`, `SCI_ASSOCIES` | RIB et associés affichés dans l'onglet Identité (JSON), hors du dépôt. |
 | `UPSTASH_REDIS_REST_*` | Compteur de tentatives et anti-renvoi des codes. Sans lui, stockage mémoire : pas fiable en serverless. |
 
 ## Authentification
 
-- Liste blanche côté serveur (`src/lib/server/people.ts`) : Théo (2 adresses, le code part sur les deux), Corine, Mélanie, Laura.
+- Liste blanche côté serveur, dans la variable `AUTH_EMAILS` (jamais dans le code) : Théo, Corine, Mélanie, Laura ; une personne peut avoir plusieurs adresses.
 - Code à 4 chiffres, valable 10 min, 5 essais max (compteur incrémenté avant comparaison), renvoi possible toutes les 30 s.
 - Session : JWT HS256 en cookie `httpOnly`, vérifié par `src/proxy.ts` sur toutes les pages et API.
 - Les fichiers Notion passent par `/api/files/[pageId]/[index]` (session requise, page vérifiée comme appartenant à la base) : les URL Notion signées ne sont jamais exposées.

@@ -3,7 +3,7 @@ import nodemailer, { type Transporter } from "nodemailer";
 import { env } from "./env";
 
 /**
- * Envoi via le compte Gmail theo@gouman.fr.
+ * Envoi via le compte Gmail de la SCI (GMAIL_USER).
  * Deux modes (au choix, variables d'environnement) :
  *  - OAuth2 (application Google Cloud « Gmail API ») :
  *      GMAIL_USER, GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN
@@ -20,7 +20,11 @@ let cached: Transport | null | undefined;
  */
 function transport(): Transport | null {
   if (cached !== undefined) return cached;
-  const user = env("GMAIL_USER") ?? "theo@gouman.fr";
+  const user = env("GMAIL_USER");
+  if (!user) {
+    cached = null;
+    return cached;
+  }
   const GMAIL_CLIENT_ID = env("GMAIL_CLIENT_ID");
   const GMAIL_CLIENT_SECRET = env("GMAIL_CLIENT_SECRET");
   const GMAIL_REFRESH_TOKEN = env("GMAIL_REFRESH_TOKEN");

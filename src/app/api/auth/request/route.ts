@@ -12,6 +12,9 @@ export async function POST(req: NextRequest) {
   }
   const personId = body.person;
   const emails = emailsFor(personId);
+  if (!emails.length) {
+    return NextResponse.json({ error: "Aucune adresse e-mail n'est configurée pour cette personne." }, { status: 503 });
+  }
 
   if (process.env.NODE_ENV === "production" && !isMailerConfigured()) {
     console.error("[otp] Gmail n'est pas configuré (GMAIL_*).");
