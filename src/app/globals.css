@@ -113,3 +113,44 @@ body {
   }
   .t-skel-skeleton.is-pulsing > * { animation: none !important; }
 }
+
+/* ---------- Texts reveal (transitions.dev) — contenu des fiches Historique ---------- */
+:root {
+  --stagger-dur: 500ms;
+  --stagger-distance: 12px;
+  --stagger-stagger: 40ms;
+  --stagger-blur: 3px;
+  --stagger-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+.t-body-line {
+  opacity: 0;
+  transform: translateY(var(--stagger-distance));
+  filter: blur(var(--stagger-blur));
+  transition:
+    opacity var(--stagger-dur) var(--stagger-ease),
+    transform var(--stagger-dur) var(--stagger-ease),
+    filter var(--stagger-dur) var(--stagger-ease);
+  transition-delay: calc(var(--i, 0) * var(--stagger-stagger));
+}
+.t-body.is-shown .t-body-line {
+  opacity: 1;
+  transform: translateY(0);
+  filter: blur(0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .t-body-line { transition: none !important; }
+}
+
+/* ---------- Text states swap (transitions.dev) — mois de la frise ---------- */
+:root {
+  --text-swap-dur: 150ms;
+  --text-swap-translate-y: 4px;
+  --text-swap-blur: 2px;
+  --text-swap-ease: ease-in-out;
+}
+
+/* ---------- Frise : défilement verrouillé par paires de cartes ---------- */
+html.tl-snap {
+  scroll-snap-type: y mandatory;
+  scroll-padding-top: var(--tl-top, 72px);
+}

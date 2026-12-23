@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 const LINKS = [
   { href: "/", label: "Documents" },
   { href: "/identite", label: "Identité" },
+  { href: "/historique", label: "Historique" },
 ] as const;
 
 /** Navigation principale : pastille dont l'indicateur glisse vers l'onglet actif. */
@@ -34,7 +35,7 @@ export function MainNav() {
                 href={link.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "relative block rounded-full px-4 py-1.5 text-[14px] font-medium outline-none transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-mute/50",
+                  "relative block rounded-full px-3 py-1.5 text-[14px] sm:px-4 font-medium outline-none transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-mute/50",
                   active ? "text-white" : "text-ink-soft hover:text-ink",
                 )}
               >

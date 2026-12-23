@@ -66,17 +66,24 @@ export function fetchFile(doc: DocumentItem, index: number): Promise<Blob> {
   return p;
 }
 
-/** Supprime les entrées de documents disparus ou modifiés. */
-export async function pruneCache(docs: DocumentItem[]) {
+/**
+ * Supprime les entrées disparues ou modifiées, pour les seules catégories indiquées
+ * (la page Documents purge file/thumb/page, la page Historique purge history).
+ */
+export async function pruneCache(items: { id: string; version: string }[], kinds = ["file", "thumb", "page"]) {
   const cache = await store();
   if (!cache) return;
-  const current = new Map(docs.map((d) => [d.id, d.version]));
+  const current = new Map(items.map((d) => [d.id, d.version]));
   for (const req of await cache.keys()) {
     const url = new URL(req.url);
-    const id = url.pathname.split("/")[3];
+    const [, , kind, id] = url.pathname.split("/");
+    if (!kinds.includes(kind)) continue;
     if (current.get(id) !== url.searchParams.get("v")) await cache.delete(req);
   }
 }
+
+export const historyCacheKey = (id: string, version: string) =>
+  `/__cache/history/${id}?v=${encodeURIComponent(version)}`;
 
 /** Vide tout (déconnexion : rien ne reste sur l'appareil). */
 export async function clearCache() {

@@ -134,12 +134,28 @@ export class ZoomEngine {
 
   /** Pincement pour fermer (sinon : zoom natif du navigateur, utile pour lire un document). */
   pinchToClose = true;
+  /** Taille du calque décor : celle du cadre animé, ou figée à la taille de la source. */
+  overlayFit: "frame" | "source" = "frame";
+  /**
+   * Le contenu de la vue détail suit le geste (translation + échelle) au lieu de
+   * s'effacer : pour une fiche dont l'objet est la surface (carte → fiche).
+   */
+  contentFollowsGesture = false;
+  /** Dernière transformation appliquée au contenu (pour retrouver la cible non transformée). */
+  private lastFollow: { k: number; gx: number; gy: number; ax: number; ay: number } | null = null;
   /** Couleur de page pendant l'ouverture (fond de html + theme-color : barres de Safari). */
   pageColor: string | (() => string | null) | null = null;
   private savedPage: { bg: string; theme: string | null } | null = null;
 
-  setOptions(o: { pinchToClose?: boolean; pageColor?: string | (() => string | null) | null }) {
+  setOptions(o: {
+    pinchToClose?: boolean;
+    pageColor?: string | (() => string | null) | null;
+    overlayFit?: "frame" | "source";
+    contentFollowsGesture?: boolean;
+  }) {
+    if (o.contentFollowsGesture !== undefined) this.contentFollowsGesture = o.contentFollowsGesture;
     if (o.pinchToClose !== undefined) this.pinchToClose = o.pinchToClose;
+    if (o.overlayFit !== undefined) this.overlayFit = o.overlayFit;
     if (o.pageColor !== undefined) this.pageColor = o.pageColor;
   }
 
@@ -325,6 +341,12 @@ export class ZoomEngine {
     this.restoreFocus = null;
     this.phase = "idle";
     this.activeId = null;
+    this.lastFollow = null;
+    if (this.els.dialog) {
+      this.els.dialog.style.transform = "";
+      this.els.dialog.style.borderRadius = "";
+      this.els.dialog.style.overflow = "";
+    }
     this.sourceEl = null;
     this.touch = { mode: "none" };
     this.setActiveId(null);
@@ -350,7 +372,18 @@ export class ZoomEngine {
     if (!object || !inner || !slot || !content || this.phase === "idle") return;
 
     // Lectures (avant toute écriture)
-    const D = rectOf(slot);
+    let D = rectOf(slot);
+    // La cible est dans le contenu qui suit le geste : on retire la transformation de la
+    // frame précédente pour retrouver sa position réelle (sinon elle serait appliquée deux fois).
+    const lf = this.lastFollow;
+    if (lf) {
+      D = {
+        x: lf.ax + (D.x - lf.gx - lf.ax) / lf.k,
+        y: lf.ay + (D.y - lf.gy - lf.ay) / lf.k,
+        w: D.w / lf.k,
+        h: D.h / lf.k,
+      };
+    }
     const O = content.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
@@ -412,11 +445,36 @@ export class ZoomEngine {
     // l'ouverture et revient en fin de fermeture. L'opacité est posée sur chaque calque
     // [data-zoom-fade] (pas sur un parent) pour ne pas casser leurs backdrop-filter.
     if (overlay) {
+      // « source » : le texte de la carte garde sa mise en page d'origine (pas de reflow).
+      if (this.overlayFit === "source") {
+        overlay.style.width = `${S.w}px`;
+        overlay.style.height = `${S.h}px`;
+      }
       const o = String(this.reduced ? 0 : 1 - smooth(p / 0.35));
       overlay.querySelectorAll<HTMLElement>("[data-zoom-fade]").forEach((el) => (el.style.opacity = o));
     }
     if (surface) surface.style.opacity = String(clamp(p / 0.55) * (1 - dq));
-    this.chrome.set(this.reduced ? 1 : smooth((p - 0.55) / 0.45) * (1 - clamp(dq * 2.5)));
+    const follow = this.contentFollowsGesture;
+    this.chrome.set(this.reduced ? 1 : smooth((p - 0.55) / 0.45) * (follow ? 1 : 1 - clamp(dq * 2.5)));
+    const dialog = this.els.dialog;
+    if (follow && dialog) {
+      if (Math.abs(k - 1) < 0.0005 && Math.abs(gx) < 0.05 && Math.abs(gy) < 0.05) {
+        dialog.style.transform = "";
+        dialog.style.borderRadius = "";
+        dialog.style.overflow = "";
+        this.lastFollow = null;
+      } else {
+        this.lastFollow = { k, gx, gy, ax: A.x, ay: A.y };
+        // Même transformation que l'objet (échelle autour de l'ancre + translation).
+        const ox = O.left + dialog.offsetLeft;
+        const oy = O.top + dialog.offsetTop;
+        dialog.style.transformOrigin = `${A.x - ox}px ${A.y - oy}px`;
+        dialog.style.transform = `translate3d(${gx}px, ${gy}px, 0) scale(${k})`;
+        // Le contenu détaché épouse l'arrondi de la fiche (rayon exprimé avant l'échelle).
+        dialog.style.borderRadius = `${radius / k}px`;
+        dialog.style.overflow = "hidden";
+      }
+    }
     if (root) root.style.opacity = this.reduced ? String(this.fade.get()) : "1";
   }
 

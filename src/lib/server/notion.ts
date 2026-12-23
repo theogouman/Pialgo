@@ -47,7 +47,7 @@ type NotionPage = {
   properties: Record<string, unknown>;
 };
 
-function headers() {
+export function notionHeaders() {
   const token = env("NOTION_TOKEN");
   if (!token) throw new Error("NOTION_TOKEN manquant.");
   return {
@@ -61,7 +61,7 @@ export function isNotionConfigured() {
   return Boolean(env("NOTION_TOKEN"));
 }
 
-const normId = (id: string) => id.replace(/-/g, "").toLowerCase();
+export const normId = (id: string) => id.replace(/-/g, "").toLowerCase();
 
 function fileKind(name: string): { kind: DocFile["kind"]; ext: string } {
   const clean = name.split("?")[0];
@@ -100,7 +100,7 @@ export async function listDocuments(): Promise<DocumentItem[]> {
   do {
     const res = await fetch(`${API}/data_sources/${DATA_SOURCE_ID}/query`, {
       method: "POST",
-      headers: headers(),
+      headers: notionHeaders(),
       body: JSON.stringify({
         page_size: 100,
         start_cursor: cursor,
@@ -122,7 +122,7 @@ export async function listDocuments(): Promise<DocumentItem[]> {
 /** URL (temporaire) d'un fichier, en vérifiant que la page appartient bien à la base. */
 export async function getFileSource(pageId: string, index: number) {
   if (!/^[0-9a-f-]{32,36}$/i.test(pageId)) return null;
-  const res = await fetch(`${API}/pages/${pageId}`, { headers: headers(), cache: "no-store" });
+  const res = await fetch(`${API}/pages/${pageId}`, { headers: notionHeaders(), cache: "no-store" });
   if (!res.ok) return null;
   const page = (await res.json()) as NotionPage;
   const parent = page.parent.data_source_id ?? page.parent.database_id;

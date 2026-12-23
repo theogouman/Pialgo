@@ -151,6 +151,15 @@ type PresentationProps = {
   backdropClassName?: string;
   /** false : le pincement zoome la page (lecture) au lieu de fermer. Défaut : true. */
   pinchToClose?: boolean;
+  /**
+   * L'objet passe DERRIÈRE le contenu de la vue détail : il devient la surface de la
+   * fiche (carte → fiche). Par défaut il est devant (miniature → aperçu).
+   */
+  objectBehind?: boolean;
+  /** Classes de l'objet (fond…). */
+  objectClassName?: string;
+  /** Taille du calque décor : cadre animé (défaut) ou taille de la source. */
+  overlayFit?: "frame" | "source";
   /** Couleur appliquée à la page et à la barre du navigateur pendant l'ouverture (évaluée à l'ouverture). */
   pageColor?: string | (() => string | null);
 };
@@ -168,6 +177,9 @@ export function ZoomPresentation({
   backdropClassName,
   pinchToClose = true,
   pageColor,
+  objectBehind = false,
+  objectClassName,
+  overlayFit = "frame",
 }: PresentationProps) {
   const { engine, activeId, close } = useZoom();
   const scrollerRef = useRef<HTMLDivElement | null>(null);
@@ -175,8 +187,8 @@ export function ZoomPresentation({
   const meta = activeId ? getMeta(activeId) : null;
 
   useLayoutEffect(() => {
-    engine.setOptions({ pinchToClose, pageColor: pageColor ?? null });
-  }, [engine, pinchToClose, pageColor]);
+    engine.setOptions({ pinchToClose, pageColor: pageColor ?? null, overlayFit, contentFollowsGesture: objectBehind });
+  }, [engine, pinchToClose, pageColor, overlayFit, objectBehind]);
 
   // Le contenu de l'objet peut changer de ratio (miniature chargée…).
   useLayoutEffect(() => {
@@ -248,7 +260,7 @@ export function ZoomPresentation({
             aria-modal="true"
             aria-labelledby={labelledBy}
             tabIndex={-1}
-            className={cn("relative outline-none", panelClassName)}
+            className={cn("relative outline-none", objectBehind && "z-10", panelClassName)}
           >
             <div ref={set("surface")} aria-hidden className={cn("absolute inset-0", surfaceClassName)} style={{ opacity: 0 }} />
             <div className="relative">{children(activeId)}</div>
@@ -258,7 +270,11 @@ export function ZoomPresentation({
             ref={set("object")}
             data-zoom-object
             aria-hidden
-            className="pointer-events-none absolute left-0 top-0 z-10 overflow-hidden bg-[#F4F4F9]"
+            className={cn(
+              "pointer-events-none absolute left-0 top-0 overflow-hidden",
+              objectBehind ? "z-0" : "z-10",
+              objectClassName ?? "bg-[#F4F4F9]",
+            )}
             style={{
               contain: "strict",
               willChange: "transform",

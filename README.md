@@ -68,3 +68,14 @@ Principe : un seul objet (jamais de doublon), interpolé chaque frame entre la p
 ## Mode démo (développement)
 
 `DEMO_DOCUMENTS=1 npm run dev` affiche des documents fictifs ; déposer `statuts.pdf` et `facade.png` dans `public/demo/` (non versionné).
+
+## Historique (frise)
+
+Page `/historique` : lecture de la base Notion « Historique » (Nom, Date, Thème, État, Résumé + contenu de la page).
+L'intégration Notion doit avoir accès à cette base (connectée à la page « SCI Pialgo » ou à la base elle-même).
+
+- Frise verticale à défilement verrouillé : un glissement avance d'au plus deux cartes (`scroll-snap-stop: always` une rangée sur deux).
+- Une boule par événement, une boule cerclée au début de chaque mois, l'écart entre deux événements (« 6 jours plus tôt »), le trait qui se remplit en remontant le temps, la capsule du mois en cours (Text states swap de transitions.dev).
+- Toucher une carte : elle devient la fiche (même moteur zoom que les documents ; l'objet passe derrière le contenu et sert de surface). Contenu Notion rendu par `src/components/history/rich-content.tsx`, révélé ligne à ligne (Texts reveal).
+- Mentions : un document de la base Documents devient une pastille qui s'agrandit en fiche document puis en visionneuse ; un autre événement ramène à sa carte et l'ouvre ; toute autre page reste du texte.
+- Contenu mis en cache (serveur 5 min, appareil versionné par la date de modification Notion).

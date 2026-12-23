@@ -2,12 +2,12 @@
 
 import { useEffect, useRef } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { ZoomPresentation, ZoomSource, useZoom } from "@/components/zoom/zoom";
+import { ZoomSource, useZoom } from "@/components/zoom/zoom";
 import { CardVeil } from "./card-veil";
 import { pruneCache } from "./file-cache";
 import { Cover } from "./cover";
-import { DocumentDetail } from "./document-detail";
-import { getThumb, prefetchDocument, requestThumb } from "./thumbnails";
+import { DocumentZoomLayer } from "./document-zoom-layer";
+import { prefetchDocument, requestThumb } from "./thumbnails";
 import type { DocumentItem } from "./types";
 
 function DocumentCard({ doc, index }: { doc: DocumentItem; index: number }) {
@@ -60,10 +60,7 @@ function DocumentCard({ doc, index }: { doc: DocumentItem; index: number }) {
   );
 }
 
-const detailPageColor = () => (window.matchMedia("(min-width: 640px)").matches ? null : "#ffffff");
-
 export function DocumentGrid({ documents }: { documents: DocumentItem[] }) {
-  const byId = new Map(documents.map((d) => [d.id, d]));
 
   // Purge du cache local : documents supprimés ou modifiés dans Notion.
   useEffect(() => {
@@ -78,33 +75,7 @@ export function DocumentGrid({ documents }: { documents: DocumentItem[] }) {
         ))}
       </ul>
 
-      <ZoomPresentation
-        labelledBy="doc-title"
-        getMeta={(id) => {
-          const doc = byId.get(id);
-          if (!doc) return { aspect: 1 };
-          const t = getThumb(doc);
-          return { aspect: t.aspect, align: t.align };
-        }}
-        renderObject={(id) => {
-          const doc = byId.get(id);
-          return doc ? <Cover doc={doc} /> : null;
-        }}
-        renderOverlay={(id) => {
-          const doc = byId.get(id);
-          return doc ? <CardVeil title={doc.title} /> : null;
-        }}
-        // Sur mobile la vue détail est plein écran et blanche : Safari prend la même teinte.
-        pageColor={detailPageColor}
-        contentClassName="flex min-h-full items-stretch justify-center sm:items-start sm:px-6 sm:py-14"
-        panelClassName="w-full sm:max-w-[680px]"
-        surfaceClassName="bg-white sm:rounded-[32px] sm:shadow-[0_1px_2px_rgba(20,20,20,0.06),0_30px_80px_-20px_rgba(20,20,20,0.3)]"
-      >
-        {(id) => {
-          const doc = byId.get(id);
-          return doc ? <DocumentDetail doc={doc} /> : null;
-        }}
-      </ZoomPresentation>
+      <DocumentZoomLayer documents={documents} veil />
     </>
   );
 }
