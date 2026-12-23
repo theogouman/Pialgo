@@ -153,6 +153,12 @@ export class ZoomEngine {
    * (feuille iOS : elle descend avec le doigt, sans presque rétrécir).
    */
   dragStyle: "card" | "sheet" = "card";
+  /**
+   * Relais au repos : une fois ouvert, l'objet est masqué et la destination affiche son
+   * propre contenu (marquée data-zoom-live) — utile quand la destination bouge seule
+   * (zoom, défilement horizontal). Il réapparaît dès qu'un geste ou une fermeture commence.
+   */
+  handoff = false;
   /** Dernière transformation appliquée au contenu (pour retrouver la cible non transformée). */
   private lastFollow: { k: number; gx: number; gy: number; ax: number; ay: number } | null = null;
   /** Couleur de page pendant l'ouverture (fond de html + theme-color : barres de Safari). */
@@ -165,7 +171,9 @@ export class ZoomEngine {
     overlayFit?: "frame" | "source";
     contentFollowsGesture?: boolean;
     dragStyle?: "card" | "sheet";
+    handoff?: boolean;
   }) {
+    if (o.handoff !== undefined) this.handoff = o.handoff;
     if (o.dragStyle !== undefined) this.dragStyle = o.dragStyle;
     if (o.contentFollowsGesture !== undefined) this.contentFollowsGesture = o.contentFollowsGesture;
     if (o.pinchToClose !== undefined) this.pinchToClose = o.pinchToClose;
@@ -309,7 +317,7 @@ export class ZoomEngine {
       this.anims = [animate(this.p, 1, SPRING_OPEN)];
     }
     Promise.all(this.anims.map((a) => a.finished)).then(() => {
-      if (token === this.token && this.phase === "opening") this.phase = "open";
+      if (token === this.token && this.phase === "opening") this.markOpen();
     });
     this.els.dialog?.focus({ preventScroll: true });
   }
@@ -332,12 +340,17 @@ export class ZoomEngine {
           animate(this.fade, 1, { duration: 0.15 }),
         ];
     Promise.all(this.anims.map((a) => a.finished)).then(() => {
-      if (token === this.token && this.phase === "opening") this.phase = "open";
+      if (token === this.token && this.phase === "opening") this.markOpen();
     });
     this.els.dialog?.focus({ preventScroll: true });
   }
 
   /** Fin de fermeture : tout est permuté dans la même tâche, donc sans frame intermédiaire. */
+  private markOpen() {
+    this.phase = "open";
+    this.render();
+  }
+
   /**
    * Fermeture rapide en fondu, sans retour géométrique vers la source : pour quitter
    * plusieurs niveaux d'un coup (le niveau du dessous se referme normalement).
@@ -462,6 +475,11 @@ export class ZoomEngine {
     if (!object.hasAttribute("data-zoom-source-hidden")) {
       object.style.opacity = this.fallback ? String(clamp(p * 1.5)) : "1";
     }
+    // Relais au repos (voir `handoff`).
+    const live = this.handoff && this.phase === "open" && this.touch.mode === "none";
+    object.style.visibility = live ? "hidden" : "";
+    if (live) slot.setAttribute("data-zoom-live", "");
+    else slot.removeAttribute("data-zoom-live");
 
     // Contenu : base dimensionnée en « cover » sur la destination, puis échelle UNIFORME
     // pour couvrir le cadre courant. Jamais d'étirement, une seule image.
@@ -590,7 +608,7 @@ export class ZoomEngine {
     if (this.p.get() < 1) this.anims.push(animate(this.p, 1, SPRING_OPEN));
     const token = ++this.token;
     Promise.all(this.anims.map((a) => a.finished)).then(() => {
-      if (token === this.token && this.phase === "opening") this.phase = "open";
+      if (token === this.token && this.phase === "opening") this.markOpen();
     });
   }
 
@@ -602,7 +620,10 @@ export class ZoomEngine {
 
     const onTouchStart = (e: TouchEvent) => {
       if (!this.interactive()) return;
-      const zoomed = (window.visualViewport?.scale ?? 1) > 1.01;
+      // Page agrandie (zoom natif ou zone marquée data-zoom-nodrag, ex. document zoomé) :
+      // un doigt sert à se déplacer, pas à fermer.
+      const zoomed =
+        (window.visualViewport?.scale ?? 1) > 1.01 || Boolean((e.target as Element | null)?.closest?.("[data-zoom-nodrag]"));
       if (e.touches.length === 1 && this.touch.mode === "none") {
         // Page agrandie au pincement : un doigt sert à se déplacer, pas à fermer.
         this.touch = zoomed ? { mode: "none" } : { mode: "pending", x0: e.touches[0].clientX, y0: e.touches[0].clientY };

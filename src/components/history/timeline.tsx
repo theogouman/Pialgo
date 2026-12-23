@@ -24,6 +24,9 @@ import { EventDetail } from "./event-detail";
 import { loadBody } from "./history-store";
 import { agoLabel, buildRows, longDate, shortDate, themeColor, type TimelineRow } from "./theme-ui";
 import { usePager } from "./use-pager";
+import { pendingDocument } from "./event-detail";
+import { getParam } from "@/lib/url-state";
+import { useUrlSync } from "@/lib/use-url-sync";
 
 /** Espace réservé en haut (capsule du mois) ; une rangée = une demi-hauteur d'écran. */
 const TOP = 72;
@@ -98,11 +101,6 @@ function TimelineInner({ items, documents }: { items: HistoryItem[]; documents: 
     },
     [pager, reduce],
   );
-  /** Haut d'une rangée précise (début d'une période). */
-  const rowTop = useCallback((index: number) => {
-    const el = rowEls.current.get(index);
-    return el ? el.getBoundingClientRect().top + window.scrollY - TOP : 0;
-  }, []);
   const pairTop = useCallback(
     (index: number) => {
       const el = rowEls.current.get(index - (index % 2));
@@ -110,6 +108,30 @@ function TimelineInner({ items, documents }: { items: HistoryItem[]; documents: 
     },
     [],
   );
+
+  /** Haut d'une rangée précise (début d'une période). */
+  const rowTop = useCallback((index: number) => {
+    const el = rowEls.current.get(index);
+    return el ? el.getBoundingClientRect().top + window.scrollY - TOP : 0;
+  }, []);
+
+  // ?h=<décision> suit la décision ouverte.
+  useUrlSync("h", zoom.activeId);
+
+  // Lien profond ?h=<décision>[&d=<document>] : la frise rejoint la carte, l'ouvre, puis
+  // (si ?d) ouvre le document par-dessus, avec « ‹ Décision » pour revenir.
+  useEffect(() => {
+    const h = getParam("h");
+    const target = h ? byNorm.get(h) : undefined;
+    if (!target) return;
+    const d = getParam("d");
+    if (d) pendingDocument.set(normId(target.id), d);
+    void loadBody(target).catch(() => {});
+    const index = rows.findIndex((r) => r.item.id === target.id);
+    window.scrollTo(0, Math.max(0, rowTop(index) - 120));
+    const t = setTimeout(() => zoom.open(target.id), 420);
+    return () => clearTimeout(t);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const t = setTimeout(() => void pruneCache(items, ["history"]), 3000);
@@ -277,7 +299,7 @@ function Row({ row, register, onOpen }: { row: TimelineRow; register: (el: HTMLE
         register(el);
       }}
       data-index={row.index}
-      className="relative pb-3"
+      className="relative pb-5"
     >
       {row.monthStart && (
         <div className="grid grid-cols-[40px_1fr] pb-2 pt-3 sm:grid-cols-[56px_1fr]">

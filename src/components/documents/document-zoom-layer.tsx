@@ -1,6 +1,7 @@
 "use client";
 
-import { ZoomPresentation } from "@/components/zoom/zoom";
+import { ZoomPresentation, useZoom } from "@/components/zoom/zoom";
+import { useUrlSync } from "@/lib/use-url-sync";
 import { CardVeil } from "./card-veil";
 import { Cover } from "./cover";
 import { DocumentDetail, type DocumentContext } from "./document-detail";
@@ -31,6 +32,8 @@ export function DocumentZoomLayer({
 }) {
   const byId = new Map(documents.map((d) => [d.id, d]));
   const sheet = Boolean(context);
+  // ?d=<document> suit le document ouvert.
+  useUrlSync("d", useZoom().activeId);
   return (
     <ZoomPresentation
       dragStyle={sheet ? "sheet" : "card"}

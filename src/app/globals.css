@@ -149,3 +149,9 @@ body {
   --text-swap-ease: ease-in-out;
 }
 
+
+/* Relais au repos du zoom : le contenu propre de la destination n'apparaît que lorsque
+   l'objet animé est masqué (data-zoom-live), jamais les deux à la fois. */
+[data-zoom-target]:not([data-zoom-live]) .zoom-handoff {
+  visibility: hidden;
+}

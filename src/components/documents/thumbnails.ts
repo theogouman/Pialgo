@@ -191,7 +191,8 @@ export function requestThumb(doc: DocumentItem, urgent = false) {
 /** Largeur de rendu des pages de la visionneuse (nette sur l'écran, sans excès). */
 export function pageRenderWidth() {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  return Math.min(1500, Math.max(900, Math.round(Math.min(window.innerWidth, 880) * dpr)));
+  // ×2 : la page reste nette une fois zoomée (jusqu'à ~3×), sans excès de mémoire.
+  return Math.min(2000, Math.max(1000, Math.round(Math.min(window.innerWidth, 880) * dpr * 2)));
 }
 
 const pageStarted = new Set<string>();

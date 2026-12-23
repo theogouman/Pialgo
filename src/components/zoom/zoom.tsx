@@ -165,6 +165,8 @@ type PresentationProps = {
   overlayFit?: "frame" | "source";
   /** Geste de fermeture : carte détachée (défaut) ou feuille iOS (bottom sheet). */
   dragStyle?: "card" | "sheet";
+  /** Au repos, la destination affiche son propre contenu (voir engine.handoff). */
+  handoff?: boolean;
   /** Couleur appliquée à la page et à la barre du navigateur pendant l'ouverture (évaluée à l'ouverture). */
   pageColor?: string | (() => string | null);
 };
@@ -186,6 +188,7 @@ export function ZoomPresentation({
   objectClassName,
   overlayFit = "frame",
   dragStyle = "card",
+  handoff = false,
 }: PresentationProps) {
   const { engine, activeId, close } = useZoom();
   const scrollerRef = useRef<HTMLDivElement | null>(null);
@@ -193,8 +196,8 @@ export function ZoomPresentation({
   const meta = activeId ? getMeta(activeId) : null;
 
   useLayoutEffect(() => {
-    engine.setOptions({ pinchToClose, pageColor: pageColor ?? null, overlayFit, contentFollowsGesture: objectBehind, dragStyle });
-  }, [engine, pinchToClose, pageColor, overlayFit, objectBehind, dragStyle]);
+    engine.setOptions({ pinchToClose, pageColor: pageColor ?? null, overlayFit, contentFollowsGesture: objectBehind, dragStyle, handoff });
+  }, [engine, pinchToClose, pageColor, overlayFit, objectBehind, dragStyle, handoff]);
 
   // Le contenu de l'objet peut changer de ratio (miniature chargée…).
   useLayoutEffect(() => {

@@ -8,8 +8,19 @@ import { DocumentZoomLayer } from "@/components/documents/document-zoom-layer";
 import { ZoomProvider, ZoomSecondary, ZoomTarget, useZoom, type ZoomContextValue } from "@/components/zoom/zoom";
 import { useBody } from "./history-store";
 import { RichContent, type MentionHandlers } from "./rich-content";
-import { StateTag, ThemeTag } from "./event-card";
+import { ThemeTag } from "./event-card";
 import { agoLabel, longDate, wash } from "./theme-ui";
+
+/** Document à ouvrir automatiquement dans une décision (lien profond ?h=…&d=…). */
+const pending = new Map<string, string>();
+export const pendingDocument = {
+  set: (eventId: string, docId: string) => pending.set(eventId, docId),
+  take: (eventId: string) => {
+    const d = pending.get(eventId);
+    pending.delete(eventId);
+    return d;
+  },
+};
 
 /**
  * Fiche d'un événement (niveau 1 du zoom). Elle porte son propre niveau de zoom pour les
@@ -63,6 +74,17 @@ function Body({
 }) {
   const body = useBody(item);
   const m: MentionHandlers = { documents: docsById, eventTitle, openEvent };
+  const docs = useZoom();
+
+  // Lien profond : une fois le contenu (et ses sources) affiché, le document s'ouvre.
+  useEffect(() => {
+    if (!body.blocks) return;
+    const d = pendingDocument.take(item.id.replace(/-/g, "").toLowerCase());
+    const doc = d ? docsById.get(d) : undefined;
+    if (!doc) return;
+    const t = setTimeout(() => docs.open(doc.id), 380);
+    return () => clearTimeout(t);
+  }, [body.blocks, item.id, docsById, docs]);
   // Révélation ligne à ligne une fois le contenu là (classe posée à la frame suivante).
   const [shown, setShown] = useState(false);
   useEffect(() => {
@@ -103,7 +125,6 @@ function Body({
           </h2>
           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
             <ThemeTag item={item} className="text-[13px]" />
-            <StateTag item={item} withHint />
           </div>
           {item.summary && <p className="mt-5 text-[17px] leading-relaxed text-ink">{item.summary}</p>}
         </header>

@@ -32,6 +32,9 @@ export function StateTag({ item, withHint = false }: { item: HistoryItem; withHi
   );
 }
 
+// L'état (Documenté / À vérifier / Projet) est une information interne : il n'est pas
+// affiché dans l'interface.
+
 /**
  * Face de la carte, compacte : affichée dans la frise ET comme calque décor de l'objet
  * zoomé (même mise en page à la taille de la source : continuité parfaite).
@@ -46,9 +49,6 @@ export function EventCardFace({ item, fade = false }: { item: HistoryItem; fade?
       <div className="flex items-center gap-2">
         <span className="min-w-0 truncate whitespace-nowrap text-[13px] font-medium tabular-nums text-ink-soft">
           {shortDate(item.date)}
-          {item.state && item.state !== "Documenté" && STATE_INFO[item.state] && (
-            <span style={{ color: STATE_INFO[item.state]!.color }}> · {STATE_INFO[item.state]!.label}</span>
-          )}
         </span>
         <span className="ml-auto" />
         <ThemeTag item={item} />
