@@ -32,7 +32,7 @@ export function EventCardFace({ item, fade = false }: { item: HistoryItem; fade?
   return (
     <div
       {...(fade ? { "data-zoom-fade": "" } : {})}
-      className="flex h-full flex-col px-5 pb-4 pt-4 sm:px-6"
+      className="flex h-full flex-col px-5 pb-3.5 pt-4 sm:px-6"
       style={{ background: wash(item.theme) }}
     >
       <div className="flex items-center justify-between gap-3">
@@ -41,7 +41,7 @@ export function EventCardFace({ item, fade = false }: { item: HistoryItem; fade?
       </div>
       <h3 className="mt-2.5 line-clamp-2 text-[19px] font-semibold leading-snug tracking-[-0.015em] text-ink">{item.title}</h3>
       {item.summary && <p className="mt-1.5 line-clamp-3 text-[15px] leading-relaxed text-ink-soft">{item.summary}</p>}
-      <div className="mt-auto flex items-center justify-between pt-3">
+      <div className="mt-auto flex items-center justify-between pt-4">
         <span>{item.state && item.state !== "Documenté" ? <StateTag item={item} /> : null}</span>
         <span className="inline-flex items-center gap-1 text-[13px] font-medium text-mute">
           Lire

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { animate } from "motion";
 import {
   AnimatePresence,
   motion,
@@ -10,21 +11,25 @@ import {
   useTransform,
   type MotionValue,
 } from "motion/react";
-import { ChevronsDown, Sparkles } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, ChevronsDown, Sparkles } from "lucide-react";
 import type { HistoryItem } from "@/lib/history-types";
 import type { DocumentItem } from "@/components/documents/types";
 import { pruneCache } from "@/components/documents/file-cache";
+import { SHEET_BACKDROP, SHEET_CONTENT } from "@/components/documents/document-zoom-layer";
 import { PageHeader } from "@/components/page-header";
 import { ZoomPresentation, ZoomProvider, ZoomSource, useZoom } from "@/components/zoom/zoom";
+import { cn } from "@/lib/utils";
 import { EventCardFace } from "./event-card";
 import { EventDetail } from "./event-detail";
 import { loadBody } from "./history-store";
-import { agoLabel, buildRows, shortDate, themeColor, type TimelineRow } from "./theme-ui";
+import { agoLabel, buildRows, longDate, shortDate, themeColor, type TimelineRow } from "./theme-ui";
+import { usePager } from "./use-pager";
 
 /** Espace réservé en haut (capsule du mois) ; une rangée = une demi-hauteur d'écran. */
 const TOP = 72;
-const ROW_H = `calc((100dvh - ${TOP}px - 8px) / 2)`;
-const sheetPageColor = () => (window.matchMedia("(min-width: 640px)").matches ? null : "#ffffff");
+// Mobile : deux cartes par écran. Ordinateur : rangée plafonnée (pas de grands vides).
+const ROW_CLASS = "h-[calc((100dvh-80px)/2)] sm:h-[min(calc((100dvh-80px)/2),300px)]";
+const PAGE_H = `calc(100dvh - ${TOP}px - 8px)`;
 const normId = (id: string) => id.replace(/-/g, "").toLowerCase();
 
 export function Timeline({ items, documents }: { items: HistoryItem[]; documents: DocumentItem[] }) {
@@ -35,29 +40,79 @@ export function Timeline({ items, documents }: { items: HistoryItem[]; documents
   );
 }
 
+type Period = { month: string; first: number; count: number; colors: string[] };
+
 function TimelineInner({ items, documents }: { items: HistoryItem[]; documents: DocumentItem[] }) {
   const zoom = useZoom();
-  const reduce = useReducedMotion();
+  const reduce = !!useReducedMotion();
   const rows = useMemo(() => buildRows(items), [items]);
+  const periods = useMemo<Period[]>(() => {
+    const out: Period[] = [];
+    for (const r of rows) {
+      const last = out[out.length - 1];
+      const color = themeColor(r.item.theme);
+      if (last && last.month === r.month) {
+        last.count++;
+        if (!last.colors.includes(color)) last.colors.push(color);
+      } else out.push({ month: r.month, first: r.index, count: 1, colors: [color] });
+    }
+    return out;
+  }, [rows]);
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const byNorm = useMemo(() => new Map(items.map((i) => [normId(i.id), i])), [items]);
   const docsById = useMemo(() => new Map(documents.map((d) => [normId(d.id), d])), [documents]);
   const [focus, setFocus] = useState(0);
   const rowEls = useRef(new Map<number, HTMLElement>());
+  const originRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const veilRef = useRef<HTMLDivElement>(null);
 
-  // Défilement verrouillé par paires : actif seulement sur cette page.
-  useEffect(() => {
-    const html = document.documentElement;
-    html.classList.add("tl-snap");
-    html.style.setProperty("--tl-top", `${TOP}px`);
-    return () => {
-      html.classList.remove("tl-snap");
-      html.style.removeProperty("--tl-top");
-    };
+  /** Points d'arrêt : haut de page, chaque paire de cartes, l'origine. */
+  const getPoints = useCallback(() => {
+    const top = (el: Element) => el.getBoundingClientRect().top + window.scrollY - TOP;
+    const pts = [0];
+    rowEls.current.forEach((el, i) => {
+      if (i % 2 === 0) pts.push(top(el));
+    });
+    if (originRef.current) pts.push(top(originRef.current));
+    return pts.sort((a, b) => a - b);
   }, []);
+  const pager = usePager(getPoints, reduce);
 
-  // Purge des contenus d'événements modifiés ou supprimés.
+  /** Saut lointain : fondu flouté au lieu d'un long défilement qui fatigue les yeux. */
+  const jumpTo = useCallback(
+    (y: number) => {
+      const veil = veilRef.current;
+      if (reduce || !veil || Math.abs(y - window.scrollY) < window.innerHeight * 1.6) {
+        pager.glideTo(y);
+        return;
+      }
+      pager.stop();
+      veil.style.pointerEvents = "auto";
+      void animate(veil, { opacity: 1 }, { duration: 0.2, ease: "easeOut" }).finished.then(() => {
+        window.scrollTo(0, y);
+        requestAnimationFrame(() => {
+          void animate(veil, { opacity: 0 }, { duration: 0.38, ease: [0.22, 1, 0.36, 1] }).finished.then(() => {
+            veil.style.pointerEvents = "none";
+          });
+        });
+      });
+    },
+    [pager, reduce],
+  );
+  /** Haut d'une rangée précise (début d'une période). */
+  const rowTop = useCallback((index: number) => {
+    const el = rowEls.current.get(index);
+    return el ? el.getBoundingClientRect().top + window.scrollY - TOP : 0;
+  }, []);
+  const pairTop = useCallback(
+    (index: number) => {
+      const el = rowEls.current.get(index - (index % 2));
+      return el ? el.getBoundingClientRect().top + window.scrollY - TOP : 0;
+    },
+    [],
+  );
+
   useEffect(() => {
     const t = setTimeout(() => void pruneCache(items, ["history"]), 3000);
     return () => clearTimeout(t);
@@ -81,7 +136,7 @@ function TimelineInner({ items, documents }: { items: HistoryItem[]; documents: 
     for (const r of [rows[focus], rows[focus + 1]]) if (r) void loadBody(r.item).catch(() => {});
   }, [focus, rows]);
 
-  /** Mention d'un autre événement : on referme, on rejoint sa carte dans la frise, on l'ouvre. */
+  /** Mention d'un autre événement : on referme, on rejoint sa carte, on l'ouvre. */
   const openEvent = useCallback(
     (id: string) => {
       const target = byNorm.get(normId(id));
@@ -89,12 +144,11 @@ function TimelineInner({ items, documents }: { items: HistoryItem[]; documents: 
       const index = rows.findIndex((r) => r.item.id === target.id);
       zoom.close();
       setTimeout(() => {
-        const anchor = rowEls.current.get(index - (index % 2));
-        if (anchor) window.scrollTo({ top: anchor.getBoundingClientRect().top + window.scrollY - TOP, behavior: reduce ? "auto" : "smooth" });
-        setTimeout(() => zoom.open(target.id), reduce ? 50 : 750);
+        jumpTo(pairTop(index));
+        setTimeout(() => zoom.open(target.id), reduce ? 50 : 900);
       }, 480);
     },
-    [byNorm, rows, zoom, reduce],
+    [byNorm, rows, zoom, reduce, jumpTo, pairTop],
   );
   const eventTitle = useCallback((id: string) => byNorm.get(normId(id))?.title ?? null, [byNorm]);
 
@@ -103,7 +157,7 @@ function TimelineInner({ items, documents }: { items: HistoryItem[]; documents: 
 
   return (
     <>
-      <div style={{ scrollSnapAlign: "start" }}>
+      <div>
         <PageHeader
           title="Historique"
           subtitle="Les moments clés de la SCI, expliqués simplement. Faites glisser vers le haut pour remonter le temps."
@@ -115,9 +169,7 @@ function TimelineInner({ items, documents }: { items: HistoryItem[]; documents: 
             transition={{ type: "spring", visualDuration: 0.55, bounce: 0.1, delay: 0.14 }}
             className="mt-6 flex flex-wrap items-center gap-2 px-1 text-[13px] text-ink-soft"
           >
-            <span className="rounded-full border border-line bg-white/80 px-3 py-1.5 font-medium">
-              {items.length} moments
-            </span>
+            <span className="rounded-full border border-line bg-white/80 px-3 py-1.5 font-medium">{items.length} moments</span>
             {first?.date && last?.date && (
               <span className="rounded-full border border-line bg-white/80 px-3 py-1.5 tabular-nums">
                 {shortDate(first.date)} → {shortDate(last.date)}
@@ -125,11 +177,16 @@ function TimelineInner({ items, documents }: { items: HistoryItem[]; documents: 
             )}
           </motion.div>
         )}
-        <div className="flex justify-center py-8 text-mute" aria-hidden>
+        <button
+          type="button"
+          onClick={() => pager.go(1)}
+          className="mx-auto mt-6 flex size-10 items-center justify-center rounded-full text-mute transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mute/50"
+          aria-label="Commencer la lecture"
+        >
           <motion.span animate={reduce ? {} : { y: [0, 4, 0] }} transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}>
             <ChevronsDown className="size-5" strokeWidth={1.6} />
           </motion.span>
-        </div>
+        </button>
       </div>
 
       {/* Fondu haut : la carte précédente s'efface sous la capsule au lieu d'être coupée net. */}
@@ -138,9 +195,14 @@ function TimelineInner({ items, documents }: { items: HistoryItem[]; documents: 
         className="pointer-events-none fixed inset-x-0 top-0 z-20 h-[84px]"
         style={{ background: "linear-gradient(180deg, var(--color-canvas) 30%, color-mix(in srgb, var(--color-canvas) 0%, transparent))" }}
       />
-      <MonthCapsule rows={rows} focus={focus} />
+      <PeriodCapsule
+        rows={rows}
+        periods={periods}
+        focus={focus}
+        onPick={(p) => jumpTo(rowTop(p.first))}
+      />
 
-      <div ref={listRef} className="relative mx-auto w-full max-w-[680px]">
+      <div ref={listRef} className="relative mx-auto mt-4 w-full max-w-[680px]">
         <Rail listRef={listRef} />
         {rows.map((row) => (
           <Row
@@ -153,8 +215,17 @@ function TimelineInner({ items, documents }: { items: HistoryItem[]; documents: 
             onOpen={() => zoom.open(row.item.id)}
           />
         ))}
-        <Origin pairStart={rows.length % 2 === 0} date={first?.date ?? null} />
       </div>
+
+      <Origin
+        register={(el) => {
+          originRef.current = el;
+        }}
+        date={first?.date ?? null} count={items.length} onTop={() => jumpTo(0)} />
+      <BackToTop onTop={() => jumpTo(0)} />
+
+      {/* Voile du saut lointain */}
+      <div ref={veilRef} aria-hidden className="pointer-events-none fixed inset-0 z-40 bg-canvas/70 opacity-0 backdrop-blur-xl" />
 
       <ZoomPresentation
         labelledBy="event-title"
@@ -167,8 +238,9 @@ function TimelineInner({ items, documents }: { items: HistoryItem[]; documents: 
         objectBehind
         objectClassName="bg-white"
         overlayFit="source"
-        pageColor={sheetPageColor}
-        contentClassName="flex min-h-full items-stretch justify-center sm:items-start sm:px-6 sm:py-14"
+        dragStyle="sheet"
+        backdropClassName={SHEET_BACKDROP}
+        contentClassName={SHEET_CONTENT}
         panelClassName="w-full sm:max-w-[680px]"
       >
         {(id) => {
@@ -193,7 +265,7 @@ function Rail({ listRef }: { listRef: React.RefObject<HTMLDivElement | null> }) 
   );
 }
 
-/** Une rangée = une demi-hauteur d'écran ; une paire de rangées par « page » de lecture. */
+/** Une rangée = une demi-hauteur d'écran ; deux rangées par « page » de lecture. */
 function Row({ row, register, onOpen }: { row: TimelineRow; register: (el: HTMLElement | null) => void; onOpen: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
@@ -203,8 +275,6 @@ function Row({ row, register, onOpen }: { row: TimelineRow; register: (el: HTMLE
   const opacity = useTransform(scrollYProgress, band, [0.35, 1, 1, 0.35]);
   const scale = useTransform(scrollYProgress, band, [0.95, 1, 1, 0.95]);
   const dot = useTransform(scrollYProgress, band, [0.6, 1, 1, 0.6]);
-  const color = themeColor(row.item.theme);
-  const even = row.index % 2 === 0;
 
   return (
     <div
@@ -213,16 +283,10 @@ function Row({ row, register, onOpen }: { row: TimelineRow; register: (el: HTMLE
         register(el);
       }}
       data-index={row.index}
-      className="relative grid grid-cols-[40px_1fr] sm:grid-cols-[56px_1fr]"
-      style={{
-        height: ROW_H,
-        // Un glissement s'arrête au plus deux cartes plus loin.
-        scrollSnapAlign: even ? "start" : undefined,
-        scrollSnapStop: even ? "always" : undefined,
-      }}
+      className={cn("relative grid grid-cols-[40px_1fr] sm:grid-cols-[56px_1fr]", ROW_CLASS)}
     >
       <div className="relative flex items-center justify-center">
-        <Dot monthStart={row.monthStart} color={color} scale={reduce ? undefined : dot} />
+        <Dot monthStart={row.monthStart} color={themeColor(row.item.theme)} scale={reduce ? undefined : dot} />
       </div>
       <div className="flex min-w-0 flex-col justify-center py-2 pr-1">
         <div className="mb-1.5 flex h-5 items-center gap-2 pl-1 text-[12px]">
@@ -238,10 +302,10 @@ function Row({ row, register, onOpen }: { row: TimelineRow; register: (el: HTMLE
           onClick={onOpen}
           style={reduce ? undefined : { opacity, scale }}
           whileTap={reduce ? undefined : { scale: 0.98 }}
-          className="block max-h-[280px] min-h-0 w-full flex-1 sm:max-h-[240px] rounded-[24px] text-left outline-none focus-visible:ring-2 focus-visible:ring-mute/50 focus-visible:ring-offset-2"
+          className="block w-full rounded-[24px] text-left outline-none focus-visible:ring-2 focus-visible:ring-mute/50 focus-visible:ring-offset-2"
           aria-label={`Lire : ${row.item.title}, ${shortDate(row.item.date)}`}
         >
-          <ZoomSource id={row.item.id} className="h-full rounded-[24px] bg-white">
+          <ZoomSource id={row.item.id} className="rounded-[24px] bg-white">
             <EventCardFace item={row.item} />
           </ZoomSource>
         </motion.button>
@@ -265,39 +329,129 @@ function Dot({ monthStart, color, scale }: { monthStart: boolean; color: string;
   );
 }
 
-/** Fin de la frise : l'origine du projet. */
-function Origin({ pairStart, date }: { pairStart: boolean; date: string | null }) {
+/** Fin de la frise : l'origine du projet, en grand, centrée. */
+function Origin({
+  register,
+  date,
+  count,
+  onTop,
+}: {
+  register: (el: HTMLDivElement | null) => void;
+  date: string | null;
+  count: number;
+  onTop: () => void;
+}) {
+  const reduce = useReducedMotion();
+  const ref = useRef<HTMLDivElement>(null);
+  const { scrollYProgress } = useScroll({ target: ref, offset: ["start end", "center center"] });
+  const rise = useTransform(scrollYProgress, [0, 1], [40, 0]);
+  const fade = useTransform(scrollYProgress, [0.3, 1], [0, 1]);
+  const halo = useTransform(scrollYProgress, [0.4, 1], [0.6, 1]);
   return (
-    <>
-      <div
-        className="relative grid grid-cols-[40px_1fr] sm:grid-cols-[56px_1fr]"
-        style={{ height: ROW_H, scrollSnapAlign: pairStart ? "start" : undefined, scrollSnapStop: pairStart ? "always" : undefined }}
-      >
-        <div className="relative flex items-start justify-center pt-8">
-          <span className="relative z-10 grid size-[26px] place-items-center rounded-full bg-ink text-white shadow-[0_0_0_6px_var(--color-canvas)]">
-            <Sparkles className="size-3.5" strokeWidth={2} />
+    <div
+      ref={(el) => {
+        ref.current = el;
+        register(el);
+      }}
+      className="relative mx-auto flex w-full max-w-[680px] flex-col items-center justify-center px-4 text-center"
+      style={{ minHeight: PAGE_H }}
+    >
+      <motion.div style={reduce ? undefined : { y: rise, opacity: fade }} className="flex flex-col items-center">
+        <motion.span style={reduce ? undefined : { scale: halo }} className="relative grid size-[88px] place-items-center">
+          <span className="absolute inset-0 rounded-full bg-ink/[0.06]" />
+          <span className="absolute inset-[10px] rounded-full bg-ink/[0.08]" />
+          <span className="relative grid size-[60px] place-items-center rounded-full bg-ink text-white shadow-[0_14px_30px_-12px_rgba(20,20,20,0.6)]">
+            <Sparkles className="size-6" strokeWidth={1.8} />
           </span>
-        </div>
-        <div className="pt-8 pl-1">
-          <p className="text-[12px] font-semibold uppercase tracking-[0.12em] text-ink">L’origine</p>
-          <p className="mt-1 max-w-sm text-[15px] leading-relaxed text-ink-soft">
-            Tout commence ici{date ? `, ${agoLabel(date)}` : ""}. La suite de l’histoire s’écrira au fil des décisions.
-          </p>
-        </div>
-      </div>
-      {pairStart && <div style={{ height: ROW_H }} aria-hidden />}
-    </>
+        </motion.span>
+        <p className="mt-7 text-[12px] font-semibold uppercase tracking-[0.18em] text-mute">{date ? longDate(date) : "Au commencement"}</p>
+        <h2 className="mt-3 text-[40px] font-semibold leading-none tracking-[-0.035em] text-ink sm:text-[52px]">L’origine</h2>
+        <p className="mt-5 max-w-md text-[17px] leading-relaxed text-ink-soft">
+          Tout commence ici{date ? `, ${agoLabel(date)}` : ""}. {count} moments plus tard, la suite de l’histoire s’écrira au fil des décisions.
+        </p>
+        <button
+          type="button"
+          onClick={onTop}
+          className="mt-9 inline-flex h-12 items-center gap-2 rounded-full bg-ink px-6 text-[15px] font-medium text-white shadow-[0_10px_24px_-12px_rgba(20,20,20,0.6)] transition-transform active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mute/50 focus-visible:ring-offset-2"
+        >
+          <ArrowUp className="size-4" strokeWidth={2.2} />
+          Revenir au début
+        </button>
+      </motion.div>
+    </div>
   );
 }
 
-/** Capsule du mois en cours de lecture (« Text states swap », transitions.dev). */
-function MonthCapsule({ rows, focus }: { rows: TimelineRow[]; focus: number }) {
+/**
+ * Retour au début : cercle discret en bas à droite sur mobile ; sur ordinateur, bouton
+ * complet à droite de la frise (hors de la grille, pour ne rien masquer).
+ */
+function BackToTop({ onTop }: { onTop: () => void }) {
+  const reduce = useReducedMotion();
+  const { scrollY } = useScroll();
+  const [shown, setShown] = useState(false);
+  useMotionValueEvent(scrollY, "change", (y) => {
+    const origin = document.documentElement.scrollHeight - window.innerHeight * 1.3;
+    setShown(y > window.innerHeight * 0.9 && y < origin);
+  });
+  const motionProps = reduce
+    ? { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } }
+    : {
+        initial: { opacity: 0, y: 14, scale: 0.9, filter: "blur(6px)" },
+        animate: { opacity: 1, y: 0, scale: 1, filter: "blur(0px)" },
+        exit: { opacity: 0, y: 10, scale: 0.94, filter: "blur(4px)" },
+        transition: { type: "spring" as const, visualDuration: 0.45, bounce: 0.12 },
+      };
+  return (
+    <AnimatePresence>
+      {shown && (
+        <motion.button
+          key="top"
+          type="button"
+          onClick={onTop}
+          {...motionProps}
+          whileTap={reduce ? undefined : { scale: 0.94 }}
+          aria-label="Revenir au début"
+          className="fixed bottom-[calc(20px+env(safe-area-inset-bottom))] right-5 z-30 grid size-12 place-items-center rounded-full border border-line bg-white/90 text-ink shadow-[0_1px_2px_rgba(20,20,20,0.06),0_12px_28px_-12px_rgba(20,20,20,0.35)] backdrop-blur-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mute/50 lg:bottom-10 lg:left-[calc(50%+340px+28px)] lg:right-auto lg:flex lg:h-11 lg:w-auto lg:gap-2 lg:px-4 lg:text-[14px] lg:font-medium"
+        >
+          <ArrowUp className="size-[18px]" strokeWidth={2.2} />
+          <span className="hidden lg:inline">Revenir au début</span>
+        </motion.button>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/**
+ * Capsule de la période en cours (« Text states swap », transitions.dev). Un toucher la
+ * déploie en verre dépoli : liste des périodes avec leurs pastilles de thème ; un choix
+ * la referme aussitôt et amène à la période.
+ */
+function PeriodCapsule({
+  rows,
+  periods,
+  focus,
+  onPick,
+}: {
+  rows: TimelineRow[];
+  periods: Period[];
+  focus: number;
+  onPick: (p: Period) => void;
+}) {
   const reduce = useReducedMotion();
   const { scrollY } = useScroll();
   const [visible, setVisible] = useState(false);
+  const [open, setOpen] = useState(false);
   useMotionValueEvent(scrollY, "change", (y) => setVisible(y > 260));
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
   const row = rows[focus];
   if (!row) return null;
+  const current = periods.find((p) => p.month === row.month);
   const swap = reduce
     ? {}
     : {
@@ -306,34 +460,115 @@ function MonthCapsule({ rows, focus }: { rows: TimelineRow[]; focus: number }) {
         exit: { opacity: 0, y: -4, filter: "blur(2px)" },
         transition: { duration: 0.15, ease: "easeInOut" as const },
       };
+  const morph = reduce ? { duration: 0 } : { type: "spring" as const, visualDuration: 0.42, bounce: 0.1 };
+
   return (
-    <AnimatePresence>
-      {visible && (
-        <motion.div
-          initial={reduce ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.96, filter: "blur(4px)" }}
-          animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
-          exit={reduce ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.98, filter: "blur(4px)" }}
-          transition={{ type: "spring", visualDuration: 0.3, bounce: 0.15 }}
-          className="pointer-events-none fixed inset-x-0 top-[max(12px,env(safe-area-inset-top))] z-30 flex justify-center"
-        >
-          <div
-            aria-live="polite"
-            className="inline-flex items-center gap-2.5 rounded-full border border-line bg-white/90 py-2 pl-3 pr-3.5 text-[13px] shadow-[0_1px_2px_rgba(20,20,20,0.05),0_10px_30px_-12px_rgba(20,20,20,0.25)] backdrop-blur-xl"
+    <>
+      {open && <div data-pager-ignore className="fixed inset-0 z-30" onClick={() => setOpen(false)} aria-hidden />}
+      <AnimatePresence>
+        {(visible || open) && (
+          <motion.div
+            data-pager-ignore
+            initial={reduce ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.96, filter: "blur(4px)" }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+            exit={reduce ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.98, filter: "blur(4px)" }}
+            transition={{ type: "spring", visualDuration: 0.3, bounce: 0.15 }}
+            className="pointer-events-none fixed inset-x-0 top-[max(12px,env(safe-area-inset-top))] z-40 flex justify-center px-4"
           >
-            <span className="size-2 rounded-full" style={{ background: themeColor(row.item.theme) }} />
-            <span className="relative inline-grid overflow-hidden font-semibold text-ink">
-              <AnimatePresence mode="popLayout" initial={false}>
-                <motion.span key={row.month} {...swap} className="col-start-1 row-start-1 whitespace-nowrap">
-                  {row.month}
-                </motion.span>
-              </AnimatePresence>
-            </span>
-            <span className="text-mute tabular-nums">
-              {focus + 1}/{rows.length}
-            </span>
-          </div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+            <motion.div
+              layout
+              transition={morph}
+              style={{ borderRadius: open ? 24 : 20 }}
+              className={cn(
+                "pointer-events-auto overflow-hidden border shadow-[0_1px_2px_rgba(20,20,20,0.05),0_14px_40px_-14px_rgba(20,20,20,0.35)] backdrop-blur-2xl backdrop-saturate-150",
+                open ? "w-full max-w-[340px] border-white/80 bg-white/[0.88]" : "border-line bg-white/90",
+              )}
+            >
+              {!open ? (
+                <motion.button
+                  layout="position"
+                  type="button"
+                  onClick={() => setOpen(true)}
+                  aria-haspopup="listbox"
+                  aria-expanded={false}
+                  aria-label={`Période : ${row.month}. Changer de période`}
+                  className="inline-flex items-center gap-2.5 py-2 pl-3 pr-3 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-mute/50"
+                >
+                  <span className="size-2 rounded-full" style={{ background: themeColor(row.item.theme) }} />
+                  <span className="relative inline-grid overflow-hidden font-semibold text-ink">
+                    <AnimatePresence mode="popLayout" initial={false}>
+                      <motion.span key={row.month} {...swap} className="col-start-1 row-start-1 whitespace-nowrap">
+                        {row.month}
+                      </motion.span>
+                    </AnimatePresence>
+                  </span>
+                  <span className="tabular-nums text-mute">
+                    {focus + 1}/{rows.length}
+                  </span>
+                  <ChevronDown className="size-3.5 text-mute" strokeWidth={2.2} />
+                </motion.button>
+              ) : (
+                <motion.div
+                  layout="position"
+                  initial={reduce ? false : { opacity: 0, filter: "blur(4px)" }}
+                  animate={{ opacity: 1, filter: "blur(0px)" }}
+                  transition={{ duration: 0.25, delay: 0.06 }}
+                  className="p-2"
+                >
+                  <div className="flex items-center justify-between px-3 pb-1.5 pt-2">
+                    <p className="text-[12px] font-semibold uppercase tracking-[0.12em] text-mute">Aller à une période</p>
+                    <button
+                      type="button"
+                      onClick={() => setOpen(false)}
+                      className="rounded-full px-2 py-0.5 text-[13px] font-medium text-ink-soft hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mute/50"
+                    >
+                      Fermer
+                    </button>
+                  </div>
+                  <ul role="listbox" aria-label="Périodes" className="max-h-[60dvh] overflow-y-auto">
+                    {periods.map((p, i) => {
+                      const active = p === current;
+                      return (
+                        <motion.li
+                          key={p.month}
+                          initial={reduce ? false : { opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ type: "spring", visualDuration: 0.35, bounce: 0, delay: 0.05 + i * 0.03 }}
+                        >
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            onClick={() => {
+                              setOpen(false); // le menu se referme aussitôt…
+                              onPick(p); // …et la frise rejoint la période
+                            }}
+                            className={cn(
+                              "flex w-full items-center gap-3 rounded-[16px] px-3 py-2.5 text-left outline-none transition-colors focus-visible:bg-white/80",
+                              active ? "bg-white/90" : "hover:bg-white/60",
+                            )}
+                          >
+                            <span className="flex w-10 shrink-0 -space-x-1">
+                              {p.colors.slice(0, 4).map((c) => (
+                                <span key={c} className="size-2.5 rounded-full ring-2 ring-white" style={{ background: c }} />
+                              ))}
+                            </span>
+                            <span className="flex-1 text-[15px] font-medium text-ink">{p.month}</span>
+                            <span className="text-[13px] tabular-nums text-mute">
+                              {p.count} moment{p.count > 1 ? "s" : ""}
+                            </span>
+                            <span className="grid size-4 place-items-center">{active && <Check className="size-4 text-ink" strokeWidth={2.4} />}</span>
+                          </button>
+                        </motion.li>
+                      );
+                    })}
+                  </ul>
+                </motion.div>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
   );
 }

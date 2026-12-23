@@ -73,6 +73,11 @@ const openStack: ZoomEngine[] = [];
  * imperceptible, inutile d'attendre sa fin) ou pendant un geste : les travaux lourds
  * (rendu PDF) attendent.
  */
+/** Vrai dès qu'un niveau de zoom est ouvert (la page dessous ne doit pas réagir). */
+export function zoomOpen() {
+  return openStack.length > 0;
+}
+
 export function zoomBusy() {
   const now = performance.now();
   return openStack.some((e) => e.moving(now) || e.gesturing());
@@ -141,6 +146,11 @@ export class ZoomEngine {
    * s'effacer : pour une fiche dont l'objet est la surface (carte → fiche).
    */
   contentFollowsGesture = false;
+  /**
+   * Geste de fermeture : « card » (l'objet rétrécit en carte détachée) ou « sheet »
+   * (feuille iOS : elle descend avec le doigt, sans presque rétrécir).
+   */
+  dragStyle: "card" | "sheet" = "card";
   /** Dernière transformation appliquée au contenu (pour retrouver la cible non transformée). */
   private lastFollow: { k: number; gx: number; gy: number; ax: number; ay: number } | null = null;
   /** Couleur de page pendant l'ouverture (fond de html + theme-color : barres de Safari). */
@@ -152,7 +162,9 @@ export class ZoomEngine {
     pageColor?: string | (() => string | null) | null;
     overlayFit?: "frame" | "source";
     contentFollowsGesture?: boolean;
+    dragStyle?: "card" | "sheet";
   }) {
+    if (o.dragStyle !== undefined) this.dragStyle = o.dragStyle;
     if (o.contentFollowsGesture !== undefined) this.contentFollowsGesture = o.contentFollowsGesture;
     if (o.pinchToClose !== undefined) this.pinchToClose = o.pinchToClose;
     if (o.overlayFit !== undefined) this.overlayFit = o.overlayFit;
@@ -312,6 +324,7 @@ export class ZoomEngine {
           animate(this.gy, 0, SPRING_BACK_PX),
           animate(this.gk, 1, SPRING_BACK_UNIT),
           animate(this.dq, 0, SPRING_BACK_UNIT),
+          animate(this.fade, 1, { duration: 0.15 }),
         ];
     Promise.all(this.anims.map((a) => a.finished)).then(() => {
       if (token === this.token && this.phase === "opening") this.phase = "open";
@@ -320,6 +333,23 @@ export class ZoomEngine {
   }
 
   /** Fin de fermeture : tout est permuté dans la même tâche, donc sans frame intermédiaire. */
+  /**
+   * Fermeture rapide en fondu, sans retour géométrique vers la source : pour quitter
+   * plusieurs niveaux d'un coup (le niveau du dessous se referme normalement).
+   */
+  dismiss() {
+    if (this.phase === "idle" || this.phase === "closing") return;
+    this.phase = "closing";
+    const token = ++this.token;
+    this.setInert(false);
+    if (this.els.root) this.els.root.style.pointerEvents = "none";
+    this.stopAll();
+    this.anims = [animate(this.fade, 0, { duration: 0.18, ease: "easeOut" })];
+    this.anims[0].finished.then(() => {
+      if (token === this.token && this.phase === "closing") this.finish();
+    });
+  }
+
   finish() {
     this.token++;
     this.stopAll();
@@ -410,7 +440,7 @@ export class ZoomEngine {
       h: Math.max(1, R0.h * k),
     };
     const srcR = this.fallback ? this.dstRadius : this.srcRadius;
-    const radius = Math.max(0, lerp(srcR, this.dstRadius, p)) + 14 * dq;
+    const radius = Math.max(0, lerp(srcR, this.dstRadius, p)) + (this.dragStyle === "sheet" ? 0 : 14 * dq);
 
     // Écritures
     object.style.transform = `translate3d(${R.x - O.left}px, ${R.y - O.top}px, 0)`;
@@ -475,7 +505,7 @@ export class ZoomEngine {
         dialog.style.overflow = "hidden";
       }
     }
-    if (root) root.style.opacity = this.reduced ? String(this.fade.get()) : "1";
+    if (root) root.style.opacity = String(this.fade.get());
   }
 
   // ---------- Gestes ----------
@@ -522,8 +552,9 @@ export class ZoomEngine {
     this.gx.set(bx + dx * 0.9);
     this.gy.set(y);
     const q = clamp(y / vh);
-    this.gk.set(1 - 0.55 * q);
-    this.dq.set(clamp(y / (vh * 0.35)));
+    const sheet = this.dragStyle === "sheet";
+    this.gk.set(1 - (sheet ? 0.06 : 0.55) * q);
+    this.dq.set(clamp(y / (vh * (sheet ? 0.7 : 0.35))));
     this.sample();
   }
 
@@ -533,7 +564,9 @@ export class ZoomEngine {
     const v = this.fingerVelocity();
     const shouldClose =
       kind === "drag"
-        ? this.gy.get() > vh * 0.25 || (v.y > 500 && this.gy.get() > 4)
+        ? this.dragStyle === "sheet"
+          ? this.gy.get() > Math.min(vh * 0.22, 180) || (v.y > 400 && this.gy.get() > 4)
+          : this.gy.get() > vh * 0.25 || (v.y > 500 && this.gy.get() > 4)
         : this.gk.get() < 0.86 || v.k < -0.8;
     if (shouldClose) {
       this.close(v);

@@ -26,8 +26,25 @@ export function EventDetail(props: {
   return (
     <ZoomProvider>
       <Body {...props} sheet={sheet} />
-      <DocumentZoomLayer documents={props.documents} />
+      <DocsLayer documents={props.documents} sheet={sheet} />
     </ZoomProvider>
+  );
+}
+
+/** Document ouvert depuis la décision : « ‹ Décision » referme le document, ✕ referme tout. */
+function DocsLayer({ documents, sheet }: { documents: DocumentItem[]; sheet: ZoomContextValue }) {
+  const docs = useZoom();
+  return (
+    <DocumentZoomLayer
+      documents={documents}
+      context={{
+        backLabel: "Décision",
+        onCloseAll: () => {
+          docs.dismiss(); // le document s'efface…
+          setTimeout(sheet.close, 90); // …pendant que la décision rejoint sa carte
+        },
+      }}
+    />
   );
 }
 
@@ -55,13 +72,17 @@ function Body({
   }, [body.blocks]);
 
   return (
-    <div className="relative flex min-h-dvh flex-col sm:min-h-0">
+    <div className="relative flex min-h-[calc(100dvh-env(safe-area-inset-top)-44px)] flex-col sm:min-h-0">
       {/* La fiche elle-même est l'objet zoomé (derrière ce contenu) : cible plein cadre. */}
-      <ZoomTarget zoom={sheet} className="pointer-events-none absolute inset-0 rounded-none sm:rounded-[32px]" />
+      <ZoomTarget zoom={sheet} className="pointer-events-none absolute inset-0 rounded-t-[28px] sm:rounded-[32px]" />
 
       <ZoomSecondary zoom={sheet} className="relative">
-        <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-56 sm:rounded-t-[32px]" style={{ background: wash(item.theme, 220) }} />
-        <div className="relative flex justify-end px-3 pt-3 sm:px-4 sm:pt-4">
+        <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-56 rounded-t-[28px] sm:rounded-t-[32px]" style={{ background: wash(item.theme, 220) }} />
+        {/* Poignée iOS : la feuille se referme en glissant vers le bas. */}
+        <div aria-hidden className="relative flex justify-center pt-2 sm:hidden">
+          <span className="h-[5px] w-9 rounded-full bg-ink/15" />
+        </div>
+        <div className="relative flex justify-end px-3 pt-1 sm:px-4 sm:pt-4">
           <button
             type="button"
             onClick={sheet.close}

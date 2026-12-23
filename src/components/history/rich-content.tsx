@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, type ReactNode } from "react";
-import { ArrowRight, Check, FileText } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Check, FileText } from "lucide-react";
 import type { Block, Rich } from "@/lib/history-types";
 import type { DocumentItem } from "@/components/documents/types";
 import { Cover } from "@/components/documents/cover";
@@ -15,10 +15,16 @@ export type MentionHandlers = {
   openEvent: (id: string) => void;
 };
 
-/** Mention d'un document : pastille avec miniature, qui s'agrandit en fiche document. */
+/**
+ * Mention d'un document : vignette + nom + type, dans une capsule aux arrondis
+ * concentriques (14 px dehors, 9 px pour la vignette avec 5 px de marge). Elle
+ * s'agrandit en fiche document.
+ */
 function DocumentChip({ doc, label }: { doc: DocumentItem; label: string }) {
   const { open } = useZoom();
   useEffect(() => requestThumb(doc), [doc]);
+  const main = doc.files[0];
+  const kind = main ? (main.kind === "pdf" ? "PDF" : main.kind === "image" ? "Image" : main.ext.toUpperCase() || "Fichier") : "Document";
   return (
     <button
       type="button"
@@ -27,13 +33,21 @@ function DocumentChip({ doc, label }: { doc: DocumentItem; label: string }) {
         prefetchDocument(doc);
         open(doc.id);
       }}
-      className="mx-0.5 inline-flex max-w-full items-center gap-2 rounded-full border border-line bg-white py-[3px] pl-[3px] pr-3 align-middle text-[14px] font-medium leading-tight text-ink shadow-[0_1px_2px_rgba(20,20,20,0.05)] transition-[background-color,transform] duration-200 hover:bg-cloud active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mute/50"
+      className="group my-1 inline-flex max-w-full items-center gap-3 rounded-[14px] border border-line bg-white p-[5px] pr-3.5 text-left align-middle shadow-[0_1px_2px_rgba(20,20,20,0.04),0_6px_16px_-10px_rgba(20,20,20,0.25)] transition-[background-color,box-shadow,transform] duration-200 hover:bg-canvas hover:shadow-[0_1px_2px_rgba(20,20,20,0.05),0_10px_24px_-12px_rgba(20,20,20,0.3)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mute/50"
       aria-label={`Ouvrir le document ${doc.title}`}
     >
-      <ZoomSource id={doc.id} className="h-7 w-[22px] shrink-0 rounded-[6px] bg-cloud">
-        <Cover doc={doc} />
+      <ZoomSource
+        id={doc.id}
+        className="h-[42px] w-[34px] shrink-0 rounded-[9px] bg-cloud"
+        style={{ boxShadow: "0 0 0 1px rgba(20,20,20,0.07), 0 1px 2px rgba(20,20,20,0.06)" }}
+      >
+        <Cover doc={doc} compact />
       </ZoomSource>
-      <span className="truncate">{label}</span>
+      <span className="flex min-w-0 flex-col leading-tight">
+        <span className="truncate text-[14px] font-semibold text-ink">{label}</span>
+        <span className="mt-0.5 text-[12px] font-medium text-mute">Document · {kind}</span>
+      </span>
+      <ArrowUpRight className="ml-1 size-4 shrink-0 text-mute transition-transform duration-200 group-hover:-translate-y-px group-hover:translate-x-px" strokeWidth={2} />
     </button>
   );
 }

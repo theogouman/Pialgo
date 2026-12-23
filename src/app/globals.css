@@ -149,8 +149,3 @@ body {
   --text-swap-ease: ease-in-out;
 }
 
-/* ---------- Frise : défilement verrouillé par paires de cartes ---------- */
-html.tl-snap {
-  scroll-snap-type: y mandatory;
-  scroll-padding-top: var(--tl-top, 72px);
-}

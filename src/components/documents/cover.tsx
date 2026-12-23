@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { FileText } from "lucide-react";
 import { useThumb } from "./thumbnails";
 import type { DocumentItem } from "./types";
 
@@ -44,11 +45,19 @@ function PageSkeleton() {
  * (fondu + flou croisés, transition « Skeleton loader and reveal » de transitions.dev).
  * Même rendu dans la grille et dans l'objet qui zoome.
  */
-export function Cover({ doc }: { doc: DocumentItem }) {
+export function Cover({ doc, compact = false }: { doc: DocumentItem; compact?: boolean }) {
   const thumb = useThumb(doc);
   // Déjà prêt au montage (cache) : affiché directement, sans rejouer la révélation.
   const [mountedReady] = useState(thumb.status !== "loading");
 
+  // Vignette (pastille de source) : pas de squelette ni de couverture illisibles à cette taille.
+  if (compact && thumb.status !== "ready") {
+    return (
+      <div className="grid size-full place-items-center bg-cloud text-mute">
+        <FileText className="size-3.5" strokeWidth={1.8} />
+      </div>
+    );
+  }
   if (thumb.status === "art") return <Artwork doc={doc} />;
 
   const ready = thumb.status === "ready";

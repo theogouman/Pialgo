@@ -24,6 +24,8 @@ export type ZoomContextValue = {
   activeId: string | null;
   open: (id: string) => void;
   close: () => void;
+  /** Fermeture rapide en fondu (quitter plusieurs niveaux d'un coup). */
+  dismiss: () => void;
 };
 
 const ZoomContext = createContext<ZoomContextValue | null>(null);
@@ -45,7 +47,8 @@ export function ZoomProvider({ children }: { children: ReactNode }) {
 
   const open = useCallback((id: string) => engine.open(id), [engine]);
   const close = useCallback(() => engine.close(), [engine]);
-  const value = useMemo(() => ({ engine, activeId, open, close }), [engine, activeId, open, close]);
+  const dismiss = useCallback(() => engine.dismiss(), [engine]);
+  const value = useMemo(() => ({ engine, activeId, open, close, dismiss }), [engine, activeId, open, close, dismiss]);
   return <ZoomContext value={value}>{children}</ZoomContext>;
 }
 
@@ -160,6 +163,8 @@ type PresentationProps = {
   objectClassName?: string;
   /** Taille du calque décor : cadre animé (défaut) ou taille de la source. */
   overlayFit?: "frame" | "source";
+  /** Geste de fermeture : carte détachée (défaut) ou feuille iOS (bottom sheet). */
+  dragStyle?: "card" | "sheet";
   /** Couleur appliquée à la page et à la barre du navigateur pendant l'ouverture (évaluée à l'ouverture). */
   pageColor?: string | (() => string | null);
 };
@@ -180,6 +185,7 @@ export function ZoomPresentation({
   objectBehind = false,
   objectClassName,
   overlayFit = "frame",
+  dragStyle = "card",
 }: PresentationProps) {
   const { engine, activeId, close } = useZoom();
   const scrollerRef = useRef<HTMLDivElement | null>(null);
@@ -187,8 +193,8 @@ export function ZoomPresentation({
   const meta = activeId ? getMeta(activeId) : null;
 
   useLayoutEffect(() => {
-    engine.setOptions({ pinchToClose, pageColor: pageColor ?? null, overlayFit, contentFollowsGesture: objectBehind });
-  }, [engine, pinchToClose, pageColor, overlayFit, objectBehind]);
+    engine.setOptions({ pinchToClose, pageColor: pageColor ?? null, overlayFit, contentFollowsGesture: objectBehind, dragStyle });
+  }, [engine, pinchToClose, pageColor, overlayFit, objectBehind, dragStyle]);
 
   // Le contenu de l'objet peut changer de ratio (miniature chargée…).
   useLayoutEffect(() => {

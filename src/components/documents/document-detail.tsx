@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { Maximize2, X } from "lucide-react";
+import { ChevronLeft, Maximize2, X } from "lucide-react";
 import { ZoomProvider, ZoomSecondary, ZoomTarget, useZoom, type ZoomContextValue } from "@/components/zoom/zoom";
 import { DocumentViewer } from "./document-viewer";
 import { DownloadButton } from "./download-button";
@@ -11,16 +11,19 @@ import { addedOn, type DocumentItem } from "./types";
  * Vue détail (niveau 1). Elle porte son propre niveau de zoom (niveau 2) : l'aperçu
  * déjà agrandi repart avec la même transition pour devenir la visionneuse plein écran.
  */
-export function DocumentDetail({ doc }: { doc: DocumentItem }) {
+/** Document ouvert depuis une autre fiche (ex. une décision) : retour et fermeture globale. */
+export type DocumentContext = { backLabel: string; onCloseAll: () => void };
+
+export function DocumentDetail({ doc, context }: { doc: DocumentItem; context?: DocumentContext }) {
   const detail = useZoom();
   return (
     <ZoomProvider>
-      <DetailBody doc={doc} detail={detail} />
+      <DetailBody doc={doc} detail={detail} context={context} />
     </ZoomProvider>
   );
 }
 
-function DetailBody({ doc, detail }: { doc: DocumentItem; detail: ZoomContextValue }) {
+function DetailBody({ doc, detail, context }: { doc: DocumentItem; detail: ZoomContextValue; context?: DocumentContext }) {
   const viewer = useZoom();
   const main = doc.files[0];
 
@@ -32,13 +35,27 @@ function DetailBody({ doc, detail }: { doc: DocumentItem; detail: ZoomContextVal
   }, [viewer.engine, detail.engine, doc.id]);
 
   return (
-    <div className="flex min-h-dvh flex-col px-3 pb-10 pt-3 sm:min-h-0 sm:px-4 sm:pb-8 sm:pt-4">
-      <ZoomSecondary zoom={detail} className="flex justify-end pb-3">
+    <div
+      className={`flex flex-col px-3 pb-10 pt-3 sm:min-h-0 sm:px-4 sm:pb-8 sm:pt-4 ${context ? "min-h-[calc(100dvh-env(safe-area-inset-top)-44px)]" : "min-h-dvh"}`}
+    >
+      <ZoomSecondary zoom={detail} className="flex items-center justify-between gap-3 pb-3">
+        {context ? (
+          <button
+            type="button"
+            onClick={detail.close}
+            className="inline-flex h-9 items-center gap-1 rounded-full bg-cloud pl-2 pr-3.5 text-[14px] font-medium text-ink transition-colors hover:bg-line focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mute/50"
+          >
+            <ChevronLeft className="size-[18px]" strokeWidth={2} />
+            {context.backLabel}
+          </button>
+        ) : (
+          <span />
+        )}
         <button
           type="button"
-          onClick={detail.close}
+          onClick={context ? context.onCloseAll : detail.close}
           className="grid size-9 place-items-center rounded-full bg-cloud text-ink-soft transition-colors hover:bg-line focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mute/50"
-          aria-label="Fermer"
+          aria-label={context ? "Tout fermer" : "Fermer"}
         >
           <X className="size-[18px]" strokeWidth={2} />
         </button>
