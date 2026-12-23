@@ -255,7 +255,7 @@ export function ZoomPresentation({
       />
       <div
         ref={scrollerRef}
-        className="absolute inset-0 overflow-y-auto overscroll-contain"
+        className="absolute inset-0 overflow-y-auto overscroll-none"
         style={{ touchAction: pinchToClose ? "pan-y" : "manipulation" }}
         onClick={onBackdropClick}
       >

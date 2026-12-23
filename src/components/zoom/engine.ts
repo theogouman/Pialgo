@@ -103,6 +103,8 @@ export class ZoomEngine {
   private sourceEl: HTMLElement | null = null;
   private srcRadius = 0;
   private dstRadius = 0;
+  /** Rayon des coins bas de la destination (feuille du bas : 0, collée au bord). */
+  private dstRadiusBottom = 0;
   private fallback = false;
   private reduced = false;
   private anchor = { x: 0, y: 0 };
@@ -276,7 +278,10 @@ export class ZoomEngine {
       src.style.opacity = "0";
       src.setAttribute("data-zoom-source-hidden", "");
     }
-    if (this.els.slot) this.dstRadius = radiusOf(this.els.slot);
+    if (this.els.slot) {
+      this.dstRadius = radiusOf(this.els.slot);
+      this.dstRadiusBottom = parseFloat(getComputedStyle(this.els.slot).borderBottomLeftRadius) || 0;
+    }
     if (this.els.root) {
       this.els.root.style.display = "";
       this.els.root.style.pointerEvents = "";
@@ -440,13 +445,16 @@ export class ZoomEngine {
       h: Math.max(1, R0.h * k),
     };
     const srcR = this.fallback ? this.dstRadius : this.srcRadius;
-    const radius = Math.max(0, lerp(srcR, this.dstRadius, p)) + (this.dragStyle === "sheet" ? 0 : 14 * dq);
+    const extra = this.dragStyle === "sheet" ? 0 : 14 * dq;
+    const radius = Math.max(0, lerp(srcR, this.dstRadius, p)) + extra;
+    // Coins bas : peuvent différer (feuille du bas : continus avec le bord de l'écran).
+    const radiusBottom = Math.max(0, lerp(srcR, this.fallback ? this.dstRadius : this.dstRadiusBottom, p)) + extra;
 
     // Écritures
     object.style.transform = `translate3d(${R.x - O.left}px, ${R.y - O.top}px, 0)`;
     object.style.width = `${R.w}px`;
     object.style.height = `${R.h}px`;
-    object.style.borderRadius = `${radius}px`;
+    object.style.borderRadius = `${radius}px ${radius}px ${radiusBottom}px ${radiusBottom}px`;
     // Rayon exposé aux calques internes (Safari ne découpe pas les backdrop-filter
     // selon l'arrondi d'un parent composité : ils doivent porter leur propre rayon).
     object.style.setProperty("--zoom-radius", `${radius}px`);
@@ -501,7 +509,7 @@ export class ZoomEngine {
         dialog.style.transformOrigin = `${A.x - ox}px ${A.y - oy}px`;
         dialog.style.transform = `translate3d(${gx}px, ${gy}px, 0) scale(${k})`;
         // Le contenu détaché épouse l'arrondi de la fiche (rayon exprimé avant l'échelle).
-        dialog.style.borderRadius = `${radius / k}px`;
+        dialog.style.borderRadius = `${radius / k}px ${radius / k}px ${radiusBottom / k}px ${radiusBottom / k}px`;
         dialog.style.overflow = "hidden";
       }
     }

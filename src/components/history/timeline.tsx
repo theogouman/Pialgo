@@ -27,8 +27,6 @@ import { usePager } from "./use-pager";
 
 /** Espace réservé en haut (capsule du mois) ; une rangée = une demi-hauteur d'écran. */
 const TOP = 72;
-// Mobile : deux cartes par écran. Ordinateur : rangée plafonnée (pas de grands vides).
-const ROW_CLASS = "h-[calc((100dvh-80px)/2)] sm:h-[min(calc((100dvh-80px)/2),300px)]";
 const PAGE_H = `calc(100dvh - ${TOP}px - 8px)`;
 const normId = (id: string) => id.replace(/-/g, "").toLowerCase();
 
@@ -190,11 +188,7 @@ function TimelineInner({ items, documents }: { items: HistoryItem[]; documents: 
       </div>
 
       {/* Fondu haut : la carte précédente s'efface sous la capsule au lieu d'être coupée net. */}
-      <div
-        aria-hidden
-        className="pointer-events-none fixed inset-x-0 top-0 z-20 h-[84px]"
-        style={{ background: "linear-gradient(180deg, var(--color-canvas) 30%, color-mix(in srgb, var(--color-canvas) 0%, transparent))" }}
-      />
+      <TopFade />
       <PeriodCapsule
         rows={rows}
         periods={periods}
@@ -265,15 +259,15 @@ function Rail({ listRef }: { listRef: React.RefObject<HTMLDivElement | null> }) 
   );
 }
 
-/** Une rangée = une demi-hauteur d'écran ; deux rangées par « page » de lecture. */
+/** Une rangée = une carte compacte (le mois s'affiche au-dessus de sa première carte). */
 function Row({ row, register, onOpen }: { row: TimelineRow; register: (el: HTMLElement | null) => void; onOpen: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
   const { scrollYProgress } = useScroll({ target: ref, offset: ["start end", "end start"] });
-  // Bande de lecture (les deux cartes à l'écran) nette ; avant/après : en retrait (tokens beUI).
-  const band = [0.1, 0.28, 0.67, 0.88];
+  // Cartes à l'écran nettes ; celles qui entrent ou sortent : en retrait (tokens beUI).
+  const band = [0.02, 0.14, 0.9, 0.99];
   const opacity = useTransform(scrollYProgress, band, [0.35, 1, 1, 0.35]);
-  const scale = useTransform(scrollYProgress, band, [0.95, 1, 1, 0.95]);
+  const scale = useTransform(scrollYProgress, band, [0.96, 1, 1, 0.96]);
   const dot = useTransform(scrollYProgress, band, [0.6, 1, 1, 0.6]);
 
   return (
@@ -283,18 +277,17 @@ function Row({ row, register, onOpen }: { row: TimelineRow; register: (el: HTMLE
         register(el);
       }}
       data-index={row.index}
-      className={cn("relative grid grid-cols-[40px_1fr] sm:grid-cols-[56px_1fr]", ROW_CLASS)}
+      className="relative pb-3"
     >
-      <div className="relative flex items-center justify-center">
-        <Dot monthStart={row.monthStart} color={themeColor(row.item.theme)} scale={reduce ? undefined : dot} />
-      </div>
-      <div className="flex min-w-0 flex-col justify-center py-2 pr-1">
-        <div className="mb-1.5 flex h-5 items-center gap-2 pl-1 text-[12px]">
-          {row.monthStart ? (
-            <span className="font-semibold uppercase tracking-[0.12em] text-ink">{row.month}</span>
-          ) : row.gap ? (
-            <span className="text-mute">{row.gap}</span>
-          ) : null}
+      {row.monthStart && (
+        <div className="grid grid-cols-[40px_1fr] pb-2 pt-3 sm:grid-cols-[56px_1fr]">
+          <span />
+          <span className="pl-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-ink">{row.month}</span>
+        </div>
+      )}
+      <div className="grid grid-cols-[40px_1fr] items-center sm:grid-cols-[56px_1fr]">
+        <div className="relative flex items-center justify-center">
+          <Dot monthStart={row.monthStart} color={themeColor(row.item.theme)} scale={reduce ? undefined : dot} />
         </div>
         <motion.button
           type="button"
@@ -302,10 +295,10 @@ function Row({ row, register, onOpen }: { row: TimelineRow; register: (el: HTMLE
           onClick={onOpen}
           style={reduce ? undefined : { opacity, scale }}
           whileTap={reduce ? undefined : { scale: 0.98 }}
-          className="block w-full rounded-[24px] text-left outline-none focus-visible:ring-2 focus-visible:ring-mute/50 focus-visible:ring-offset-2"
+          className="block min-w-0 w-full rounded-[20px] text-left outline-none focus-visible:ring-2 focus-visible:ring-mute/50 focus-visible:ring-offset-2"
           aria-label={`Lire : ${row.item.title}, ${shortDate(row.item.date)}`}
         >
-          <ZoomSource id={row.item.id} className="rounded-[24px] bg-white">
+          <ZoomSource id={row.item.id} className="rounded-[20px] bg-white">
             <EventCardFace item={row.item} />
           </ZoomSource>
         </motion.button>
@@ -480,8 +473,8 @@ function PeriodCapsule({
               transition={morph}
               style={{ borderRadius: open ? 24 : 20 }}
               className={cn(
-                "pointer-events-auto overflow-hidden border shadow-[0_1px_2px_rgba(20,20,20,0.05),0_14px_40px_-14px_rgba(20,20,20,0.35)] backdrop-blur-2xl backdrop-saturate-150",
-                open ? "w-full max-w-[340px] border-white/80 bg-white/[0.88]" : "border-line bg-white/90",
+                "pointer-events-auto overflow-hidden border shadow-[0_1px_3px_rgba(20,20,20,0.06),0_18px_44px_-16px_rgba(20,20,20,0.28)] backdrop-blur-2xl backdrop-saturate-150",
+                open ? "w-full max-w-[340px] border-black/[0.06] bg-white/[0.98]" : "border-line bg-white/95",
               )}
             >
               {!open ? (
@@ -570,5 +563,24 @@ function PeriodCapsule({
         )}
       </AnimatePresence>
     </>
+  );
+}
+
+/**
+ * Bande du haut : invisible en haut de page (la navigation garde un fond uni), elle
+ * apparaît une fois l'en-tête dépassé pour que les cartes passent sous la capsule.
+ */
+function TopFade() {
+  const { scrollY } = useScroll();
+  const opacity = useTransform(scrollY, [140, 240], [0, 1]);
+  return (
+    <motion.div
+      aria-hidden
+      style={{
+        opacity,
+        background: "linear-gradient(180deg, var(--color-canvas) 0px, var(--color-canvas) 58px, color-mix(in srgb, var(--color-canvas) 0%, transparent) 84px)",
+      }}
+      className="pointer-events-none fixed inset-x-0 top-0 z-20 h-[84px]"
+    />
   );
 }
