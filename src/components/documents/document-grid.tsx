@@ -8,7 +8,7 @@ import { pruneCache } from "./file-cache";
 import { Cover } from "./cover";
 import { DocumentZoomLayer } from "./document-zoom-layer";
 import { prefetchDocument, requestThumb } from "./thumbnails";
-import { getParam, normId } from "@/lib/url-state";
+import { findByParam, getParam } from "@/lib/url-state";
 import type { DocumentItem } from "./types";
 
 function DocumentCard({ doc, index }: { doc: DocumentItem; index: number }) {
@@ -67,7 +67,7 @@ export function DocumentGrid({ documents }: { documents: DocumentItem[] }) {
   const { open } = useZoom();
   useEffect(() => {
     const d = getParam("d");
-    const doc = d ? documents.find((x) => normId(x.id) === d) : undefined;
+    const doc = findByParam(documents, d);
     if (!doc) return;
     prefetchDocument(doc);
     document.querySelector(`[data-zoom-trigger="${doc.id}"]`)?.scrollIntoView({ block: "center" });

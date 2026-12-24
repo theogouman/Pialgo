@@ -159,6 +159,14 @@ export class ZoomEngine {
    * (zoom, défilement horizontal). Il réapparaît dès qu'un geste ou une fermeture commence.
    */
   handoff = false;
+  /**
+   * Ouverture : « zoom » (la source s'agrandit jusqu'à la destination) ou « sheet »
+   * (feuille iOS qui monte du bas, à sa taille finale). La fermeture reste un zoom
+   * vers la source dans les deux cas.
+   */
+  openStyle: "zoom" | "sheet" = "zoom";
+  /** Montée de la feuille en cours (le voile suit la montée). */
+  private entering = false;
   /** Dernière transformation appliquée au contenu (pour retrouver la cible non transformée). */
   private lastFollow: { k: number; gx: number; gy: number; ax: number; ay: number } | null = null;
   /** Couleur de page pendant l'ouverture (fond de html + theme-color : barres de Safari). */
@@ -172,8 +180,10 @@ export class ZoomEngine {
     contentFollowsGesture?: boolean;
     dragStyle?: "card" | "sheet";
     handoff?: boolean;
+    openStyle?: "zoom" | "sheet";
   }) {
     if (o.handoff !== undefined) this.handoff = o.handoff;
+    if (o.openStyle !== undefined) this.openStyle = o.openStyle;
     if (o.dragStyle !== undefined) this.dragStyle = o.dragStyle;
     if (o.contentFollowsGesture !== undefined) this.contentFollowsGesture = o.contentFollowsGesture;
     if (o.pinchToClose !== undefined) this.pinchToClose = o.pinchToClose;
@@ -281,10 +291,13 @@ export class ZoomEngine {
     const src = this.sources.get(id) ?? null;
     this.sourceEl = src;
     this.fallback = !src || !this.isVisible(rectOf(src));
+    const sheetOpen = this.openStyle === "sheet" && !this.reduced;
     if (src) {
       this.srcRadius = radiusOf(src);
-      src.style.opacity = "0";
-      src.setAttribute("data-zoom-source-hidden", "");
+      if (!sheetOpen) {
+        src.style.opacity = "0";
+        src.setAttribute("data-zoom-source-hidden", "");
+      }
     }
     if (this.els.slot) {
       this.dstRadius = radiusOf(this.els.slot);
@@ -310,6 +323,14 @@ export class ZoomEngine {
       this.fade.jump(0);
       this.render();
       this.anims = [animate(this.fade, 1, { duration: 0.2, ease: "easeOut" })];
+    } else if (sheetOpen) {
+      // Feuille : déjà à sa taille finale, elle monte du bas de l'écran.
+      this.fade.jump(1);
+      this.p.jump(1);
+      this.entering = true;
+      this.gy.jump(window.innerHeight);
+      this.render();
+      this.anims = [animate(this.gy, 0, { duration: 0.5, ease: [0.32, 0.72, 0, 1] })];
     } else {
       this.fade.jump(1);
       this.p.jump(0);
@@ -348,6 +369,14 @@ export class ZoomEngine {
   /** Fin de fermeture : tout est permuté dans la même tâche, donc sans frame intermédiaire. */
   private markOpen() {
     this.phase = "open";
+    this.entering = false;
+    // Feuille : la carte restait visible sous le voile pendant la montée ; on la masque
+    // maintenant pour que la fermeture (zoom vers la carte) parte d'un emplacement vide.
+    const src = this.sourceEl;
+    if (src && !src.hasAttribute("data-zoom-source-hidden")) {
+      src.style.opacity = "0";
+      src.setAttribute("data-zoom-source-hidden", "");
+    }
     this.render();
   }
 
@@ -496,7 +525,8 @@ export class ZoomEngine {
     inner.style.transform = `translate3d(${(R.w - bw * s) * ax}px, ${(R.h - bh * s) * ay}px, 0) scale(${s})`;
 
     const pc = clamp(p);
-    if (backdrop) backdrop.style.opacity = String(pc * (1 - dq));
+    const enter = this.entering ? 1 - clamp(this.gy.get() / window.innerHeight) : 1;
+    if (backdrop) backdrop.style.opacity = String(pc * (1 - dq) * enter);
     // Décor de la source (titre, voile) : identique à la source à p=0, disparaît tôt à
     // l'ouverture et revient en fin de fermeture. L'opacité est posée sur chaque calque
     // [data-zoom-fade] (pas sur un parent) pour ne pas casser leurs backdrop-filter.

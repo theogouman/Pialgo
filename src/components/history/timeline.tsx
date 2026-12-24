@@ -25,7 +25,7 @@ import { loadBody } from "./history-store";
 import { agoLabel, buildRows, longDate, shortDate, themeColor, type TimelineRow } from "./theme-ui";
 import { usePager } from "./use-pager";
 import { pendingDocument } from "./event-detail";
-import { getParam } from "@/lib/url-state";
+import { findByParam, getParam } from "@/lib/url-state";
 import { useUrlSync } from "@/lib/use-url-sync";
 
 /** Espace réservé en haut (capsule du mois) ; une rangée = une demi-hauteur d'écran. */
@@ -122,7 +122,7 @@ function TimelineInner({ items, documents }: { items: HistoryItem[]; documents: 
   // (si ?d) ouvre le document par-dessus, avec « ‹ Décision » pour revenir.
   useEffect(() => {
     const h = getParam("h");
-    const target = h ? byNorm.get(h) : undefined;
+    const target = findByParam(items, h);
     if (!target) return;
     const d = getParam("d");
     if (d) pendingDocument.set(normId(target.id), d);
@@ -255,6 +255,7 @@ function TimelineInner({ items, documents }: { items: HistoryItem[]; documents: 
         objectClassName="bg-white"
         overlayFit="source"
         dragStyle="sheet"
+        openStyle="sheet"
         backdropClassName={SHEET_BACKDROP}
         contentClassName={SHEET_CONTENT}
         panelClassName="w-full sm:max-w-[680px]"

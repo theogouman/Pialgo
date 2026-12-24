@@ -9,6 +9,7 @@ import { ZoomProvider, ZoomSecondary, ZoomTarget, useZoom, type ZoomContextValue
 import { useBody } from "./history-store";
 import { RichContent, type MentionHandlers } from "./rich-content";
 import { ThemeTag } from "./event-card";
+import { findByParam } from "@/lib/url-state";
 import { agoLabel, longDate, wash } from "./theme-ui";
 
 /** Document à ouvrir automatiquement dans une décision (lien profond ?h=…&d=…). */
@@ -80,7 +81,7 @@ function Body({
   useEffect(() => {
     if (!body.blocks) return;
     const d = pendingDocument.take(item.id.replace(/-/g, "").toLowerCase());
-    const doc = d ? docsById.get(d) : undefined;
+    const doc = findByParam(docsById.values(), d);
     if (!doc) return;
     const t = setTimeout(() => docs.open(doc.id), 380);
     return () => clearTimeout(t);

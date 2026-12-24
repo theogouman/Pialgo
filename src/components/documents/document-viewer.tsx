@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, Minus, Plus } from "lucide-react";
 import { ZoomPresentation, ZoomSecondary, ZoomTarget, useZoom } from "@/components/zoom/zoom";
 import { Cover } from "./cover";
@@ -32,7 +32,6 @@ export function DocumentViewer({ doc }: { doc: DocumentItem }) {
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 3;
-const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
 
 function ViewerBody({ doc }: { doc: DocumentItem }) {
@@ -56,108 +55,92 @@ function ViewerBody({ doc }: { doc: DocumentItem }) {
   }, [doc, isPdf]);
 
   // ---------- Zoom du document ----------
-  // Le zoom change la largeur réelle de la colonne : le défilement natif (vertical et
-  // horizontal) sert ensuite à se déplacer. Pendant le pincement, une transformation
-  // donne le retour visuel ; à la fin, on valide la largeur et on recale le défilement
-  // pour que le point sous les doigts ne bouge pas.
+  // Le zoom change la largeur réelle de la colonne, image par image, et recale le
+  // défilement pour que le point sous les doigts reste fixe. Aucune transformation CSS
+  // sur la colonne : agrandie (jusqu'à 3× sur plusieurs pages), elle formerait un calque
+  // trop grand pour iOS, qui le jette (écran noir au dézoom).
   const [zoom, setZoom] = useState(1);
   const zoomRef = useRef(1);
   const hRef = useRef<HTMLDivElement>(null);
   const colRef = useRef<HTMLDivElement>(null);
-  const pending = useRef<{ px: number; py: number; r: number; mx: number; my: number } | null>(null);
+  const anim = useRef(0);
 
-  const commit = useCallback((target: number, mx: number, my: number, fromScale = 1) => {
-    const col = colRef.current;
-    if (!col) return;
-    const z0 = zoomRef.current;
-    const next = clampZoom(target);
-    const rect = col.getBoundingClientRect(); // inclut l'échelle visuelle en cours
-    // Point de la colonne (non agrandie) sous les doigts.
-    const px = (mx - rect.left) / fromScale;
-    const py = (my - rect.top) / fromScale;
-    pending.current = { px, py, r: next / z0, mx, my };
-    zoomRef.current = next;
-    setZoom(next);
-  }, []);
+  const colWidth = useCallback((z: number) => (z > 1.01 ? `calc(${width} * ${z})` : width), [width]);
 
-  // Après la nouvelle mise en page : on retire l'échelle visuelle et on recale le défilement.
-  useLayoutEffect(() => {
-    const col = colRef.current;
-    const h = hRef.current;
-    // Défileur vertical de la visionneuse (le conteneur de l'overlay).
-    const v = h?.parentElement?.closest<HTMLElement>(".overflow-y-auto") ?? null;
-    const pend = pending.current;
-    if (!col) return;
-    col.style.transition = "";
-    col.style.transform = "";
-    if (!pend || !h || !v) return;
-    pending.current = null;
-    const rect = col.getBoundingClientRect();
-    h.scrollLeft += rect.left + pend.px * pend.r - pend.mx;
-    v.scrollTop += rect.top + pend.py * pend.r - pend.my;
-  }, [zoom]);
+  /** Applique le zoom z autour du point d'écran (mx, my), sans rendu React. */
+  const apply = useCallback(
+    (z: number, mx: number, my: number) => {
+      const col = colRef.current;
+      const h = hRef.current;
+      if (!col || !h) return;
+      const v = h.closest<HTMLElement>(".overflow-y-auto");
+      const next = clampZoom(z);
+      const r0 = col.getBoundingClientRect();
+      // Point de la colonne sous les doigts, en proportion de sa taille actuelle.
+      const fx = (mx - r0.left) / r0.width;
+      const fy = (my - r0.top) / r0.height;
+      zoomRef.current = next;
+      col.style.width = colWidth(next);
+      const r1 = col.getBoundingClientRect();
+      h.scrollLeft += r1.left + fx * r1.width - mx;
+      if (v) v.scrollTop += r1.top + fy * r1.height - my;
+    },
+    [colWidth],
+  );
+
+  /** Fin d'un geste : l'état React rejoint la valeur appliquée (pastille %, déplacement). */
+  const settle = useCallback(() => setZoom(zoomRef.current), []);
 
   /** Zoom animé (double-toucher, boutons) autour d'un point de l'écran. */
   const zoomTo = useCallback(
     (target: number, mx: number, my: number) => {
-      const col = colRef.current;
-      if (!col) return;
-      const next = clampZoom(target);
-      if (next === zoomRef.current) return;
-      const rect = col.getBoundingClientRect();
-      const r = next / zoomRef.current;
-      col.style.transformOrigin = `${mx - rect.left}px ${my - rect.top}px`;
-      col.style.transition = `transform 280ms ${EASE}`;
-      col.style.transform = `scale(${r})`;
-      setTimeout(() => {
-        col.style.transition = "none";
-        commit(next, mx, my, r);
-      }, 280);
+      cancelAnimationFrame(anim.current);
+      const from = zoomRef.current;
+      const to = clampZoom(target);
+      if (Math.abs(to - from) < 0.001) return;
+      const t0 = performance.now();
+      const ease = (t: number) => 1 - Math.pow(1 - t, 3);
+      const step = (now: number) => {
+        const t = Math.min(1, (now - t0) / 300);
+        apply(from + (to - from) * ease(t), mx, my);
+        if (t < 1) anim.current = requestAnimationFrame(step);
+        else settle();
+      };
+      anim.current = requestAnimationFrame(step);
     },
-    [commit],
+    [apply, settle],
   );
 
   useEffect(() => {
     const h = hRef.current;
-    const col = colRef.current;
-    if (!h || !col) return;
-    let pinch: { d0: number; ox: number; oy: number; s: number; mx: number; my: number } | null = null;
+    if (!h) return;
+    let pinch: { d0: number; z0: number } | null = null;
+    let frame = 0;
     let lastTap: { t: number; x: number; y: number } | null = null;
     let moved = false;
     const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const mid = (t: TouchList) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 });
 
     const onStart = (e: TouchEvent) => {
       moved = false;
       if (e.touches.length === 2) {
-        const rect = col.getBoundingClientRect();
-        const mx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-        const my = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-        pinch = { d0: dist(e.touches), ox: mx - rect.left, oy: my - rect.top, s: 1, mx, my };
-        col.style.transition = "none";
-        col.style.transformOrigin = `${pinch.ox}px ${pinch.oy}px`;
+        cancelAnimationFrame(anim.current);
+        pinch = { d0: dist(e.touches), z0: zoomRef.current };
       }
     };
     const onMove = (e: TouchEvent) => {
       moved = true;
       if (!pinch || e.touches.length < 2) return;
       e.preventDefault(); // pas de zoom du navigateur (écran noir sur iOS)
-      const raw = (zoomRef.current * dist(e.touches)) / pinch.d0;
-      // Résistance douce au-delà des bornes.
-      const z = raw > MAX_ZOOM ? MAX_ZOOM + (raw - MAX_ZOOM) * 0.25 : raw < MIN_ZOOM ? MIN_ZOOM - (MIN_ZOOM - raw) * 0.4 : raw;
-      pinch.s = z / zoomRef.current;
-      col.style.transform = `scale(${pinch.s})`;
+      const z = (pinch.z0 * dist(e.touches)) / pinch.d0;
+      const m = mid(e.touches);
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => apply(z, m.x, m.y));
     };
     const onEnd = (e: TouchEvent) => {
       if (pinch && e.touches.length < 2) {
-        const p = pinch;
         pinch = null;
-        const target = clampZoom(zoomRef.current * p.s);
-        if (Math.abs(target - zoomRef.current) < 0.01) {
-          col.style.transition = `transform 220ms ${EASE}`;
-          col.style.transform = "";
-          return;
-        }
-        commit(target, p.mx, p.my, p.s);
+        settle();
         return;
       }
       // Double-toucher : 1× ↔ 2,5× à l'endroit touché.
@@ -172,10 +155,13 @@ function ViewerBody({ doc }: { doc: DocumentItem }) {
       }
     };
     // Ordinateur : pincement du trackpad / Ctrl + molette.
+    let wheelEnd = 0;
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey) return;
       e.preventDefault();
-      commit(zoomRef.current * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+      apply(zoomRef.current * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+      clearTimeout(wheelEnd);
+      wheelEnd = window.setTimeout(settle, 120);
     };
     const noBrowserZoom = (e: Event) => e.preventDefault(); // Safari iOS
     h.addEventListener("touchstart", onStart, { passive: true });
@@ -185,6 +171,9 @@ function ViewerBody({ doc }: { doc: DocumentItem }) {
     document.addEventListener("gesturestart", noBrowserZoom);
     document.addEventListener("gesturechange", noBrowserZoom);
     return () => {
+      cancelAnimationFrame(frame);
+      cancelAnimationFrame(anim.current);
+      clearTimeout(wheelEnd);
       h.removeEventListener("touchstart", onStart);
       h.removeEventListener("touchmove", onMove);
       h.removeEventListener("touchend", onEnd);
@@ -192,7 +181,7 @@ function ViewerBody({ doc }: { doc: DocumentItem }) {
       document.removeEventListener("gesturestart", noBrowserZoom);
       document.removeEventListener("gesturechange", noBrowserZoom);
     };
-  }, [commit, zoomTo]);
+  }, [apply, settle, zoomTo]);
 
   const center = () => ({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
   const zoomed = zoom > 1.01;
@@ -238,7 +227,7 @@ function ViewerBody({ doc }: { doc: DocumentItem }) {
         <div
           ref={colRef}
           className="mx-auto flex flex-col items-center gap-3"
-          style={{ width: zoomed ? `calc(${width} * ${zoom})` : width }}
+          style={{ width: colWidth(zoom) }}
         >
           <ZoomTarget className="w-full rounded-[10px]" style={{ aspectRatio: String(aspect) }}>
             {thumb.status !== "art" && (

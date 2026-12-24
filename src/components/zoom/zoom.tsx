@@ -167,6 +167,8 @@ type PresentationProps = {
   dragStyle?: "card" | "sheet";
   /** Au repos, la destination affiche son propre contenu (voir engine.handoff). */
   handoff?: boolean;
+  /** Ouverture en feuille qui monte du bas (la fermeture reste un zoom vers la source). */
+  openStyle?: "zoom" | "sheet";
   /** Couleur appliquée à la page et à la barre du navigateur pendant l'ouverture (évaluée à l'ouverture). */
   pageColor?: string | (() => string | null);
 };
@@ -189,6 +191,7 @@ export function ZoomPresentation({
   overlayFit = "frame",
   dragStyle = "card",
   handoff = false,
+  openStyle = "zoom",
 }: PresentationProps) {
   const { engine, activeId, close } = useZoom();
   const scrollerRef = useRef<HTMLDivElement | null>(null);
@@ -196,8 +199,8 @@ export function ZoomPresentation({
   const meta = activeId ? getMeta(activeId) : null;
 
   useLayoutEffect(() => {
-    engine.setOptions({ pinchToClose, pageColor: pageColor ?? null, overlayFit, contentFollowsGesture: objectBehind, dragStyle, handoff });
-  }, [engine, pinchToClose, pageColor, overlayFit, objectBehind, dragStyle, handoff]);
+    engine.setOptions({ pinchToClose, pageColor: pageColor ?? null, overlayFit, contentFollowsGesture: objectBehind, dragStyle, handoff, openStyle });
+  }, [engine, pinchToClose, pageColor, overlayFit, objectBehind, dragStyle, handoff, openStyle]);
 
   // Le contenu de l'objet peut changer de ratio (miniature chargée…).
   useLayoutEffect(() => {
