@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <clipPath id="pg-r"><rect width="1024" height="1024" rx="230"/></clipPath>
+  <g clip-path="url(#pg-r)">
+  <defs>
+    <linearGradient id="pg-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b2a28"/><stop offset="1" stop-color="#121212"/></linearGradient>
+    <radialGradient id="pg-glow" cx="0.5" cy="0.18" r="0.7"><stop offset="0" stop-color="#fff" stop-opacity="0.10"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#pg-bg)"/>
+  <rect width="1024" height="1024" fill="url(#pg-glow)"/>
+  <g fill="none" stroke="#f6f5f2" stroke-width="64" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M262 488 L512 284 L762 488"/>
+    <path d="M330 446 V722 a28 28 0 0 0 28 28 H666 a28 28 0 0 0 28 -28 V446"/>
+  </g>
+  <path d="M452 750 V618 a60 60 0 0 1 120 0 V750 Z" fill="#f6f5f2"/>
+  </g>
+</svg>

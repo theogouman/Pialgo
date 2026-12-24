@@ -29,5 +29,5 @@ export async function proxy(req: NextRequest) {
 
 export const config = {
   // Tout sauf les assets, l'auth OTP et les fichiers statiques.
-  matcher: ["/((?!_next/static|_next/image|api/auth|favicon.ico|.*\\.(?:svg|png|jpg|ico|webp|mjs)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|api/auth|favicon.ico|manifest.webmanifest|.*\\.(?:svg|png|jpg|ico|webp|mjs)$).*)"],
 };

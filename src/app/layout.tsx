@@ -9,6 +9,9 @@ export const metadata: Metadata = {
   title: "SCI Pialgo",
   description: "Espace privé de la SCI Pialgo",
   robots: { index: false, follow: false },
+  // Icônes : src/app/icon.svg, favicon.ico et apple-icon.png (conventions Next) ;
+  // manifest.ts pour l'installation. Sur iPhone, « Sur l'écran d'accueil » donne « Pialgo ».
+  appleWebApp: { capable: true, title: "Pialgo", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
