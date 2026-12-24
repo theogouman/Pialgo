@@ -126,9 +126,11 @@ export function ZoomSecondary({
   const ctx = useContext(ZoomContext);
   const engine = (zoom ?? ctx)!.engine;
   const chrome = engine.chrome as MotionValue<number>;
-  const y = useTransform(chrome, (v) => (1 - v) * offset);
+  // Au repos, aucune transformation (pas de calque composité inutile autour de contenus
+  // potentiellement immenses, ex. pages d'un document zoomé).
+  const transform = useTransform(chrome, (v) => (v >= 0.999 ? "none" : `translateY(${(1 - v) * offset}px)`));
   return (
-    <motion.div className={className} style={{ opacity: chrome, y }}>
+    <motion.div className={className} style={{ opacity: chrome, transform }}>
       {children}
     </motion.div>
   );
@@ -167,6 +169,8 @@ type PresentationProps = {
   dragStyle?: "card" | "sheet";
   /** Au repos, la destination affiche son propre contenu (voir engine.handoff). */
   handoff?: boolean;
+  /** Masque la page dessous une fois ouvert (niveau opaque : mémoire graphique libérée). */
+  hideBehind?: boolean;
   /** Ouverture en feuille qui monte du bas (la fermeture reste un zoom vers la source). */
   openStyle?: "zoom" | "sheet";
   /** Couleur appliquée à la page et à la barre du navigateur pendant l'ouverture (évaluée à l'ouverture). */
@@ -192,6 +196,7 @@ export function ZoomPresentation({
   dragStyle = "card",
   handoff = false,
   openStyle = "zoom",
+  hideBehind = false,
 }: PresentationProps) {
   const { engine, activeId, close } = useZoom();
   const scrollerRef = useRef<HTMLDivElement | null>(null);
@@ -199,8 +204,8 @@ export function ZoomPresentation({
   const meta = activeId ? getMeta(activeId) : null;
 
   useLayoutEffect(() => {
-    engine.setOptions({ pinchToClose, pageColor: pageColor ?? null, overlayFit, contentFollowsGesture: objectBehind, dragStyle, handoff, openStyle });
-  }, [engine, pinchToClose, pageColor, overlayFit, objectBehind, dragStyle, handoff, openStyle]);
+    engine.setOptions({ pinchToClose, pageColor: pageColor ?? null, overlayFit, contentFollowsGesture: objectBehind, dragStyle, handoff, openStyle, hideBehind });
+  }, [engine, pinchToClose, pageColor, overlayFit, objectBehind, dragStyle, handoff, openStyle, hideBehind]);
 
   // Le contenu de l'objet peut changer de ratio (miniature chargée…).
   useLayoutEffect(() => {

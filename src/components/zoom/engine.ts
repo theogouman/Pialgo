@@ -165,6 +165,9 @@ export class ZoomEngine {
    * vers la source dans les deux cas.
    */
   openStyle: "zoom" | "sheet" = "zoom";
+  /** Niveau opaque : une fois ouvert, la page dessous (déjà inerte) est masquée. */
+  hideBehind = false;
+  private hidden: HTMLElement[] = [];
   /** Montée de la feuille en cours (le voile suit la montée). */
   private entering = false;
   /** Dernière transformation appliquée au contenu (pour retrouver la cible non transformée). */
@@ -181,9 +184,11 @@ export class ZoomEngine {
     dragStyle?: "card" | "sheet";
     handoff?: boolean;
     openStyle?: "zoom" | "sheet";
+    hideBehind?: boolean;
   }) {
     if (o.handoff !== undefined) this.handoff = o.handoff;
     if (o.openStyle !== undefined) this.openStyle = o.openStyle;
+    if (o.hideBehind !== undefined) this.hideBehind = o.hideBehind;
     if (o.dragStyle !== undefined) this.dragStyle = o.dragStyle;
     if (o.contentFollowsGesture !== undefined) this.contentFollowsGesture = o.contentFollowsGesture;
     if (o.pinchToClose !== undefined) this.pinchToClose = o.pinchToClose;
@@ -253,6 +258,7 @@ export class ZoomEngine {
 
   close(v: Velocity = { x: 0, y: 0, k: 0 }) {
     if (this.phase === "idle" || this.phase === "closing") return;
+    this.setHidden(false);
     if (!this.pinchToClose) this.resetPageZoom();
     this.phase = "closing";
     this.motionAt = performance.now();
@@ -370,6 +376,7 @@ export class ZoomEngine {
   private markOpen() {
     this.phase = "open";
     this.entering = false;
+    if (this.hideBehind) this.setHidden(true);
     // Feuille : la carte restait visible sous le voile pendant la montée ; on la masque
     // maintenant pour que la fermeture (zoom vers la carte) parte d'un emplacement vide.
     const src = this.sourceEl;
@@ -399,6 +406,7 @@ export class ZoomEngine {
 
   finish() {
     this.token++;
+    this.setHidden(false);
     this.stopAll();
     if (this.sourceEl) {
       this.sourceEl.removeAttribute("data-zoom-source-hidden");
@@ -817,6 +825,23 @@ export class ZoomEngine {
   /** Vrai si ce niveau est le plus haut ouvert (seul lui réagit à Échap / Tab). */
   isTopmost() {
     return openStack[openStack.length - 1] === this;
+  }
+
+  /** Masque / réaffiche ce qui est sous ce niveau (sauf les niveaux qui le contiennent). */
+  private setHidden(on: boolean) {
+    if (!on) {
+      this.hidden.forEach((el) => (el.style.visibility = ""));
+      this.hidden = [];
+      return;
+    }
+    if (this.hidden.length) return;
+    const root = this.els.root;
+    for (const el of Array.from(document.body.children) as HTMLElement[]) {
+      if (el === root || el.contains(root ?? null) || el.tagName === "SCRIPT" || el.tagName === "STYLE") continue;
+      if (el.style.visibility === "hidden") continue;
+      el.style.visibility = "hidden";
+      this.hidden.push(el);
+    }
   }
 
   private setInert(on: boolean) {

@@ -155,3 +155,24 @@ body {
 [data-zoom-target]:not([data-zoom-live]) .zoom-handoff {
   visibility: hidden;
 }
+
+/* Pages de la visionneuse : attente claire (jamais un aplat sombre) et fondu d'opacité
+   seul — pas de filter, qui garderait un calque composité géant une fois zoomé. */
+.viewer-page-wait {
+  background: linear-gradient(100deg, #f4f4f2 30%, #fbfbfa 50%, #f4f4f2 70%) 0 0 / 300% 100%;
+  animation: viewer-wait 1.4s ease-in-out infinite;
+}
+@keyframes viewer-wait {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+.viewer-page-img {
+  /* « backwards » : rien ne reste appliqué après le fondu (pas de calque gardé). */
+  animation: viewer-in 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@keyframes viewer-in {
+  from { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .viewer-page-wait, .viewer-page-img { animation: none; }
+}

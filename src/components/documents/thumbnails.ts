@@ -188,11 +188,32 @@ export function requestThumb(doc: DocumentItem, urgent = false) {
   );
 }
 
-/** Largeur de rendu des pages de la visionneuse (nette sur l'écran, sans excès). */
+/**
+ * Largeur de rendu des pages de la visionneuse : nette à 100 %, sans plus. Le zoom
+ * demande une version fine des seules pages à l'écran (renderSharpPage) : garder toutes
+ * les pages en haute définition saturait la mémoire graphique d'iOS (écran noir).
+ */
 export function pageRenderWidth() {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  // ×2 : la page reste nette une fois zoomée (jusqu'à ~3×), sans excès de mémoire.
-  return Math.min(2000, Math.max(1000, Math.round(Math.min(window.innerWidth, 880) * dpr * 2)));
+  return Math.min(1400, Math.max(900, Math.round(Math.min(window.innerWidth, 880) * dpr)));
+}
+
+/** Plafond d'une version fine : ~8 Mpx (sous la limite de 16,7 Mpx des canvas iOS). */
+const SHARP_MAX_PIXELS = 8_000_000;
+
+/**
+ * Version fine d'une page pour le zoom, non mise en cache (éphémère) : l'appelant
+ * révoque l'URL dès que la page quitte l'écran ou que le zoom revient à 100 %.
+ */
+export async function renderSharpPage(doc: DocumentItem, n: number, cssWidth: number) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const pdf = await openPdf(doc);
+  const page = await pdf.getPage(n);
+  const base = page.getViewport({ scale: 1 });
+  const maxW = Math.sqrt(SHARP_MAX_PIXELS * (base.width / base.height));
+  const width = Math.round(Math.min(cssWidth * dpr, maxW));
+  const { blob } = await renderPage(pdf, n, width);
+  return { src: URL.createObjectURL(blob), width };
 }
 
 const pageStarted = new Set<string>();

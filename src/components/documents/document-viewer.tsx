@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, Minus, Plus } from "lucide-react";
 import { ZoomPresentation, ZoomSecondary, ZoomTarget, useZoom } from "@/components/zoom/zoom";
 import { Cover } from "./cover";
-import { getThumb, requestPage, useThumb, usePdfPage } from "./thumbnails";
+import { getThumb, renderSharpPage, requestPage, useThumb, usePdfPage } from "./thumbnails";
 import type { DocumentItem } from "./types";
 import { DownloadButton } from "./download-button";
 
@@ -22,6 +22,7 @@ export function DocumentViewer({ doc }: { doc: DocumentItem }) {
       pageColor="#0f0f0f"
       pinchToClose={false}
       handoff
+      hideBehind
       contentClassName="min-h-full"
       panelClassName="w-full"
     >
@@ -90,6 +91,74 @@ function ViewerBody({ doc }: { doc: DocumentItem }) {
 
   /** Fin d'un geste : l'état React rejoint la valeur appliquée (pastille %, déplacement). */
   const settle = useCallback(() => setZoom(zoomRef.current), []);
+
+  // Versions fines, seulement pour les pages à l'écran une fois le zoom posé (≥ 125 %).
+  // Au plus 2 à la fois ; les autres sont libérées tout de suite.
+  const [sharp, setSharp] = useState<Map<number, string>>(() => new Map());
+  const sharpRef = useRef(sharp);
+  useEffect(() => {
+    sharpRef.current = sharp;
+  }, [sharp]);
+  const sharpGen = useRef(0);
+  const refreshSharp = useCallback(() => {
+    const gen = ++sharpGen.current;
+    const col = colRef.current;
+    const drop = (keep: Set<number>) => {
+      const cur = sharpRef.current;
+      if ([...cur.keys()].every((k) => keep.has(k))) return;
+      const next = new Map<number, string>();
+      cur.forEach((src, k) => (keep.has(k) ? next.set(k, src) : setTimeout(() => URL.revokeObjectURL(src), 500)));
+      setSharp(next);
+    };
+    if (!col || !isPdf || zoomRef.current < 1.25) return drop(new Set());
+    const vh = window.innerHeight;
+    const visible = [...col.querySelectorAll<HTMLElement>("[data-page]")]
+      .map((el) => ({ n: Number(el.dataset.page), r: el.getBoundingClientRect() }))
+      .filter(({ r }) => r.bottom > 0 && r.top < vh)
+      .sort((a, b) => Math.min(b.r.bottom, vh) - Math.max(b.r.top, 0) - (Math.min(a.r.bottom, vh) - Math.max(a.r.top, 0)))
+      .slice(0, 2);
+    drop(new Set(visible.map((v) => v.n)));
+    const cssWidth = col.getBoundingClientRect().width;
+    void (async () => {
+      for (const { n } of visible) {
+        if (sharpRef.current.has(n)) continue;
+        try {
+          const { src } = await renderSharpPage(doc, n, cssWidth);
+          if (gen !== sharpGen.current) {
+            URL.revokeObjectURL(src);
+            return;
+          }
+          setSharp((m) => new Map(m).set(n, src));
+        } catch {
+          /* la version normale reste affichée */
+        }
+      }
+    })();
+  }, [doc, isPdf]);
+
+  // Après chaque zoom posé, et après chaque défilement (pages qui entrent à l'écran).
+  useEffect(() => {
+    const t = setTimeout(refreshSharp, 180);
+    return () => clearTimeout(t);
+  }, [zoom, refreshSharp]);
+  useEffect(() => {
+    const h = hRef.current;
+    const v = h?.closest<HTMLElement>(".overflow-y-auto");
+    if (!h || !v) return;
+    let t = 0;
+    const on = () => {
+      clearTimeout(t);
+      t = window.setTimeout(refreshSharp, 220);
+    };
+    v.addEventListener("scroll", on, { passive: true });
+    h.addEventListener("scroll", on, { passive: true });
+    return () => {
+      clearTimeout(t);
+      v.removeEventListener("scroll", on);
+      h.removeEventListener("scroll", on);
+    };
+  }, [refreshSharp]);
+  useEffect(() => () => sharpRef.current.forEach((src) => URL.revokeObjectURL(src)), []);
 
   /** Zoom animé (double-toucher, boutons) autour d'un point de l'écran. */
   const zoomTo = useCallback(
@@ -231,10 +300,9 @@ function ViewerBody({ doc }: { doc: DocumentItem }) {
         >
           <ZoomTarget className="w-full rounded-[10px]" style={{ aspectRatio: String(aspect) }}>
             {thumb.status !== "art" && (
-              <div className="zoom-handoff absolute inset-0 overflow-hidden rounded-[10px] bg-white">
+              <div data-page={isPdf ? 1 : undefined} className="zoom-handoff absolute inset-0 overflow-hidden rounded-[10px] bg-white">
                 {page1 ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={page1.src} alt="Page 1" draggable={false} className="block size-full" />
+                  <PageImg src={sharp.get(1) ?? page1.src} alt="Page 1" />
                 ) : (
                   <Cover doc={doc} />
                 )}
@@ -251,7 +319,7 @@ function ViewerBody({ doc }: { doc: DocumentItem }) {
           {isPdf && pageCount > 1 && (
             <ZoomSecondary className="flex w-full flex-col items-center gap-3">
               {Array.from({ length: pageCount - 1 }, (_, i) => (
-                <PdfPageView key={i} doc={doc} n={i + 2} width="100%" fallbackAspect={aspect} />
+                <PdfPageView key={i} doc={doc} n={i + 2} fallbackAspect={aspect} sharp={sharp.get(i + 2)} />
               ))}
             </ZoomSecondary>
           )}
@@ -295,7 +363,13 @@ function ViewerBody({ doc }: { doc: DocumentItem }) {
 }
 
 /** Page n du PDF, rendue quand elle approche de l'écran (puis servie depuis le cache). */
-function PdfPageView({ doc, n, width, fallbackAspect }: { doc: DocumentItem; n: number; width: string; fallbackAspect: number }) {
+/**
+ * Page n du PDF. Volontairement sans filtre, transformation ni squelette sombre : chacun
+ * crée un calque composité de la taille de la page, et une fois zoomé (×3) ces calques
+ * dépassent la mémoire graphique d'iOS, qui les jette — on voyait alors le fond noir.
+ * Fond blanc : une page pas encore peinte reste une page blanche, jamais un trou noir.
+ */
+function PdfPageView({ doc, n, fallbackAspect, sharp }: { doc: DocumentItem; n: number; fallbackAspect: number; sharp?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const page = usePdfPage(doc.id, n);
 
@@ -318,18 +392,19 @@ function PdfPageView({ doc, n, width, fallbackAspect }: { doc: DocumentItem; n: 
   return (
     <div
       ref={ref}
-      className={`t-skel overflow-hidden rounded-[10px] bg-white ${page ? "is-revealed" : ""}`}
-      style={{ width, aspectRatio: String(page?.aspect ?? fallbackAspect) }}
+      data-page={n}
+      className="relative w-full overflow-hidden rounded-[10px] bg-white"
+      style={{ aspectRatio: String(page?.aspect ?? fallbackAspect) }}
     >
-      <div className="t-skel-skeleton is-pulsing bg-[#1b1b1b]">
-        <div className="size-full bg-white/5" />
-      </div>
-      <div className="t-skel-content">
-        {page && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={page.src} alt={`Page ${n}`} draggable={false} className="block size-full" />
-        )}
-      </div>
+      {page ? <PageImg src={sharp ?? page.src} alt={`Page ${n}`} /> : <div className="viewer-page-wait absolute inset-0" />}
     </div>
+  );
+}
+
+/** Image de page : apparition en fondu (opacité seule, sans calque permanent). */
+function PageImg({ src, alt }: { src: string; alt: string }) {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={src} alt={alt} draggable={false} decoding="async" className="viewer-page-img block size-full" />
   );
 }
