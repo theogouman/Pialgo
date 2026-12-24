@@ -97,7 +97,7 @@ function Body({
   return (
     <div className="relative flex min-h-[calc(100dvh-env(safe-area-inset-top)-44px)] flex-col sm:min-h-0">
       {/* La fiche elle-même est l'objet zoomé (derrière ce contenu) : cible plein cadre. */}
-      <ZoomTarget zoom={sheet} className="pointer-events-none absolute inset-0 rounded-t-[28px] sm:rounded-[32px]" />
+      <ZoomTarget zoom={sheet} className="pointer-events-none absolute inset-0 rounded-t-[28px] sm:rounded-[32px] data-[zoom-live]:bg-white" />
 
       <ZoomSecondary zoom={sheet} className="relative">
         <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-56 rounded-t-[28px] sm:rounded-t-[32px]" style={{ background: wash(item.theme, 220) }} />

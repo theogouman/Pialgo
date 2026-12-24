@@ -256,6 +256,7 @@ function TimelineInner({ items, documents }: { items: HistoryItem[]; documents: 
         overlayFit="source"
         dragStyle="sheet"
         openStyle="sheet"
+        handoff
         backdropClassName={SHEET_BACKDROP}
         contentClassName={SHEET_CONTENT}
         panelClassName="w-full sm:max-w-[680px]"
